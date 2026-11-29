@@ -16,11 +16,11 @@ function valid(raw: unknown) {
   return result;
 }
 
-describe("encrypted model candidate (publication gated)", () => {
-  it("accepts four Native types only when explicitly enabled internally", () => {
+describe("Native encrypted model validation", () => {
+  it("accepts only four Native field types and excludes External provider fields", () => {
     for (const type of ["string", "text", "file", "file_list"]) {
       expect(valid(input({ type, encrypted: true })).definition.fields.secret.encrypted).toBe(true);
-      expect(validateModelDefinition(input({ type, encrypted: true })).valid).toBe(false);
+      expect(validateModelDefinition(input({ type, encrypted: true })).valid).toBe(true);
       expect(validateCanonicalFieldDefinition({ type, encrypted: true }).valid).toBe(false);
     }
     for (const type of ["number","boolean","date","file_ref_list"]) {

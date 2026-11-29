@@ -8,9 +8,11 @@ import { getRuntimeModel, invalidateRuntimeModelRegistry, publishModelDefinition
 import { initializeSpaceEncryption, SPACE_KDF_PROFILE } from "../src/space-encryption";
 import { registerFileRoutes } from "../src/file-routes";
 import { createGenericResource } from "../src/generic-resource";
-import { nativeFileAad } from "../src/field-encryption";
+import { nativeFileAad, textFieldAad, encodeEncryptedText } from "../src/field-encryption";
+import { registerGenericResourceRoutes } from "../src/generic-resource-routes";
+import { registerSpaceEncryptionRoutes } from "../src/space-encryption-routes";
 
-describe("candidate Native encrypted upload route",()=>{
+describe("published Native encrypted model routes",()=>{
   it("denies old clients before creating sessions, then promotes and reads encrypted File/list with actual D1/R2",async()=>{
     const {DB:db,ASSETS:bucket}=env as unknown as {DB:D1Database;ASSETS:R2Bucket};
     const suffix=crypto.randomUUID().replaceAll("-","");
@@ -23,23 +25,26 @@ describe("candidate Native encrypted upload route",()=>{
     ]);
     await publishModelDefinition(bindings,{type:"service",id:"svc_"+suffix,clientId:"lifespace-platform-admin",scopes:["models:manage"],tokenId:"tok_admin_"+suffix},{
       definitionVersion:1,key:model,display:{singular:"File holder",plural:"File holders"},
-      fields:{attachment:{type:"file",nullable:true},attachments:{type:"file_list"},ordinary:{type:"file",nullable:true}},access:["read","write"],
+      fields:{attachment:{type:"file",nullable:true,encrypted:true},attachments:{type:"file_list",encrypted:true},ordinary:{type:"file",nullable:true},secret:{type:"text",encrypted:true,nullable:true}},access:["read","write"],
     },"initial");
     await db.prepare("INSERT INTO application_model_access(application_id,model_key,max_access,created_by_type,created_by_id) VALUES(?,?,?,?,?)").bind(principal.clientId,model,"write","service","svc_"+suffix).run();
     const descriptor=await getRuntimeModel(bindings,model);
     if(!descriptor)throw new Error("Synthetic runtime descriptor missing");
-    // Test-only descriptor override: File physical columns are unchanged.
-    // Public Registry publication remains gated. No stored model is altered.
-    descriptor.definition.fields.attachment.encrypted=true;
-    descriptor.definition.fields.attachments.encrypted=true;
+    expect(descriptor.definition.fields.attachment.encrypted).toBe(true);
+    expect(descriptor.definition.fields.attachments.encrypted).toBe(true);
+    expect(descriptor.definition.fields.secret.encrypted).toBe(true);
+    invalidateRuntimeModelRegistry(bindings);
+    expect((await getRuntimeModel(bindings,model))?.definition.fields.secret.encrypted).toBe(true);
     const app=new Hono<{Bindings:Bindings;Variables:Variables}>();
     app.use("*",async(c,next)=>{c.set("principal",principal);await next();});
     app.onError((error,c)=>c.json({error:{code:error instanceof ApiError?error.code:"INTERNAL_ERROR"}},error instanceof ApiError?error.status:500));
     registerFileRoutes(app);
+    registerGenericResourceRoutes(app);
+    registerSpaceEncryptionRoutes(app);
     const path="/api/v1/spaces/"+space;
-    const request=async(url:string,data?:unknown)=>{
+    const request=async(url:string,data?:unknown,method="POST")=>{
       const ctx=createExecutionContext();
-      const response=await app.request("http://localhost"+url,{method:"POST",...(data===undefined?{}:{headers:{"content-type":"application/json"},body:JSON.stringify(data)})},bindings,ctx);
+      const response=await app.request("http://localhost"+url,{method,...(data===undefined?{}:{headers:{"content-type":"application/json"},body:JSON.stringify(data)})},bindings,ctx);
       await waitOnExecutionContext(ctx);
       return response;
     };
@@ -79,10 +84,35 @@ describe("candidate Native encrypted upload route",()=>{
       expect(complete.status).toBe(200);
       expect(await complete.json()).toMatchObject({data:{id:session.fileId,name:"synthetic.txt",contentType:"text/plain",size:raw.length,encryption:{format:"lsf1"}}});
       expect(await db.prepare("SELECT encryption_key_version,size_bytes,content_type FROM files WHERE id=?").bind(session.fileId).first()).toEqual({encryption_key_version:1,size_bytes:raw.length,content_type:"text/plain"});
-      const record=await createGenericResource(bindings,principal,space,descriptor,{attachment:session.fileId,attachments:[session.fileId]});
+      const recordId="rec_"+crypto.randomUUID().replaceAll("-","");
+      const textNonce=crypto.getRandomValues(new Uint8Array(12));
+      const textAad=textFieldAad(space,model,recordId,"secret",1);
+      const secret="synthetic private text";
+      const textBytes=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv:textNonce,additionalData:textAad},key,new TextEncoder().encode(secret)));
+      const wire=encodeEncryptedText({keyVersion:1,nonce:textNonce,ciphertext:textBytes});
+      const collection=path+"/models/"+model+"/records";
+      const invalid=await request(collection,{secret});
+      expect(invalid.status).toBe(400);
+      const noId=await request(collection,{secret:wire});
+      expect(noId.status).toBe(400);
+      const created=await request(collection,{id:recordId,secret:wire,attachment:session.fileId,attachments:[session.fileId]});
+      expect(created.status).toBe(201);
+      const responseBody=await created.json<{data:{id:string;data:Record<string,unknown>}}>();
+      expect(responseBody.data.id).toBe(recordId);
+      expect(JSON.stringify(responseBody)).toContain(wire);
+      expect(JSON.stringify(responseBody)).not.toContain(secret);
+      const duplicate=await request(collection,{id:recordId,secret:wire});
+      expect(duplicate.status).toBeGreaterThanOrEqual(400);
+      const record=await request(collection+"/"+recordId,undefined,"GET");
+      expect(record.status).toBe(200);
+      expect(JSON.stringify(await record.json())).toContain(wire);
+      const updated=await request(collection+"/"+recordId,{version:1,secret:null},"PATCH");
+      expect(updated.status).toBe(200);
+      const envelopeRead=await request(path+"/encryption?modelKey="+model,undefined,"GET");
+      expect(envelopeRead.status).toBe(200);
       await expect(createGenericResource(bindings,principal,space,descriptor,{ordinary:session.fileId})).rejects.toMatchObject({code:"INVALID_FILE_REFERENCE"});
       for(const fieldKey of ["attachment","attachments"]){
-        const response=await request(path+"/file-downloads",{modelKey:model,recordId:record.id,fieldKey,fileId:session.fileId});
+        const response=await request(path+"/file-downloads",{modelKey:model,recordId,fieldKey,fileId:session.fileId});
         expect(response.status).toBe(200);
         expect(await response.json()).toMatchObject({data:{id:session.fileId,encryption:{format:"lsf1",transferSize:raw.length+36}}});
       }

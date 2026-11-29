@@ -42,7 +42,7 @@ function projectInvite(item,created=false) {
     ...(created?{token:item.token}:{tokenPrefix:item.tokenPrefix})};
 }
 const ACCOUNT_SPACE_SETTINGS = /^\/api\/account\/spaces\/(spc_[A-Za-z0-9_-]{3,128})\/(update|close|leave)$/u;
-const ACCOUNT_SPACE_ENCRYPTION = /^\\/api\\/account\\/spaces\\/(spc_[a-f0-9]{32})\\/encryption(?:\\/(initialize|rewrap))?$/u;
+const ACCOUNT_SPACE_ENCRYPTION = new RegExp("^/api/account/spaces/(spc_[a-f0-9]{32})/encryption(?:/(initialize|rewrap))?$","u");
 const ACCOUNT_SPACE_DETAIL = /^\/api\/account\/spaces\/(spc_[A-Za-z0-9_-]{3,128})(?:\/(members))?$/u;
 const SPACE_ROLES = new Set(["owner","admin","editor","viewer"]);
 const ACCOUNT_MODEL_ACCESS = /^\/api\/account\/spaces\/(spc_[A-Za-z0-9_-]{3,124})\/members\/(usr_[A-Za-z0-9_-]{3,124})\/model-access(?:\/([a-z][a-z0-9_]{1,62}))?$/u;

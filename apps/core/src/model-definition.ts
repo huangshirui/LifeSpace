@@ -90,7 +90,7 @@ export type FieldDefinition = {
   nullable?: boolean;
   immutable?: boolean;
   readOnly?: boolean;
-  /** Client-encrypted Native field; candidate validation only until Runtime integration. */
+  /** Client-encrypted Native field. Core processes opaque ciphertext only. */
   encrypted?: boolean;
   minLength?: number;
   maxLength?: number;
@@ -445,7 +445,7 @@ function validateReferenceLabel(
   return issues.length === startIssueCount ? { template } : undefined;
 }
 
-/** Internal opt-in for integration tests only; Registry and External callers must use the default. */
+/** Native Model Definition validation; provider field probes explicitly exclude encryption. */
 export function validateModelDefinition(input: unknown, options: { allowCandidateEncryption?: boolean } = {}): ModelValidationResult {
   const issues: ModelValidationIssue[] = [];
   if (!isObject(input)) {
@@ -565,7 +565,7 @@ export function validateModelDefinition(input: unknown, options: { allowCandidat
         "nullable",
         "immutable",
         "readOnly",
-        ...(options.allowCandidateEncryption === true ? ["encrypted"] : []),
+        ...(options.allowCandidateEncryption !== false ? ["encrypted"] : []),
         "minLength",
         "maxLength",
         "minimum",
@@ -595,8 +595,8 @@ export function validateModelDefinition(input: unknown, options: { allowCandidat
         continue;
       }
 
-      const encrypted = options.allowCandidateEncryption === true && raw.encrypted === true;
-      if (options.allowCandidateEncryption === true && raw.encrypted !== undefined) {
+      const encrypted = options.allowCandidateEncryption !== false && raw.encrypted === true;
+      if (options.allowCandidateEncryption !== false && raw.encrypted !== undefined) {
         if (typeof raw.encrypted !== "boolean") {
           issue(issues, `${path}.encrypted`, "INVALID_BOOLEAN", "encrypted must be boolean");
         } else if (!supportsNativeFieldEncryption(type)) {
@@ -981,7 +981,7 @@ export function validateCanonicalFieldDefinition(input: unknown): CanonicalField
     display: { singular: "Canonical field probe", plural: "Canonical field probes" },
     fields: { value: input },
     access: ["read"],
-  });
+  }, { allowCandidateEncryption: false });
   if (!probe.valid) {
     const fieldIssues = probe.issues
       .filter((entry) => entry.path === "fields.value" || entry.path.startsWith("fields.value."))

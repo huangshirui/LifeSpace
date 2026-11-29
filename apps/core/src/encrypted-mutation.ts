@@ -16,8 +16,8 @@ export function hasEncryptedTextValue(definition: ModelDefinition, data: Data): 
 }
 
 /** ID is technical create metadata, never a business field or mutable property.
- * Client-generated UUIDv4 is only a candidate for models with encrypted text.
- * Registry still rejects encrypted models until all security gates pass.
+ * Client-generated UUIDv4 is supported only for models with encrypted text.
+ * The global resource identity remains insert-only.
  */
 export function candidateCreateId(input: unknown): string | undefined {
   if (!input || typeof input !== "object" || Array.isArray(input) || !Object.prototype.hasOwnProperty.call(input, "id")) return undefined;

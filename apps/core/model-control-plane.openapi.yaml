@@ -953,7 +953,7 @@
       },
       "ModelDefinition": {
         "type": "object",
-        "description": "Closed declarative Model Definition v1 validated by Core. The full shape is governed by the Model Definition validator and generated model-contract schemas; arbitrary executable code, SQL or shell fragments are not supported.",
+        "description": "Closed declarative Model Definition v1 validated by Core. The full shape is governed by the Model Definition validator and generated model-contract schemas; arbitrary executable code, SQL or shell fragments are not supported. Native string/text/file/file_list may declare encrypted:true; External provider fields, query/default and server-managed semantics cannot use encrypted fields. See the normative DSL and generated immutable model contracts.",
         "additionalProperties": true,
         "properties": {
           "semanticRelations": {

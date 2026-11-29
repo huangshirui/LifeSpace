@@ -244,6 +244,7 @@ Compatible physical migration may add an optional fixed Range as two nullable co
   nullable?: boolean,
   immutable?: boolean,
   readOnly?: boolean,
+  encrypted?: boolean,
   minLength?: number,
   maxLength?: number,
   minimum?: number,
@@ -267,6 +268,18 @@ Rules:
 Conformance-ID: MDV1-FIELD-REQUIRED-NULLABLE-01
 Conformance-ID: MDV1-FIELD-CONSTRAINTS-01
 Conformance-ID: MDV1-RELATION-STRUCTURE-01
+
+### 4.2.0 Client-side field encryption (release candidate)
+
+Native Model Definition v1 supports optional `encrypted: true` on `string`, `text`, `file`, `file_list` only. Omitted or false is ordinary; false canonicalizes to absence. External/provider fields and `file_ref_list` do not support encryption. No record-level opt-out. This is a candidate contract, not deployed until the exact release passes verification.
+
+- Encrypted fields cannot be readOnly, have defaults, participate in server search/filter/sort/index/aggregate or be used as plaintext in labels, policies, workflow assignments/guards or Capability bindings. Required/nullable and immutable semantics remain applicable; client enforces logical text constraints, Core checks the bounded ciphertext wire shape.
+- Text non-null values are `lsenc1.<keyVersion>.<nonce>.<ciphertextAndTag>`, canonical unpadded base64url, AES-256-GCM, 12-byte nonce, 16-byte tag, maximum 64 KiB plaintext. AAD binds source Space, Model, Record, Field and version. Create with non-null encrypted text requires a client-generated canonical `rec_` UUIDv4 technical id; it is insert-only, not a business field. Update never accepts a new record identity.
+- Native File field values remain stable File IDs; original name/MIME/size and list order remain visible. The bytes use the lsf1 binary contract; see collection-types companion. Same-Space matching encryption mode and current initialized key are required.
+- Encryption state is immutable for published field identities including historical plaintext reuse; only new models/new compatible optional fields may introduce encryption. No implicit migration or downgrade. Core does not decrypt or verify AEAD authenticity; trusted clients do.
+- Source Space password-derived key wraps a random DEK. Owner initializes or rewraps it; no reset, rotation or recovery in v1. Existing authorization remains independent of password possession.
+
+Conformance-ID: MDV1-FIELD-CLIENT-ENCRYPTION-01
 
 ### 4.2.1 `referenceLabel`
 
