@@ -1,6 +1,6 @@
 # LifeSpace Production Feature Matrix
 
-> 快速检索当前 production 能力。状态只能由成功的 production deployment 推进为 ✅。
+> 快速检索当前 production 能力。状态只能由成功的 production deployment 推进为 ✅。最新 baseline 和 #665 已同步；11-14 至 11-29 期间其他能力行的历史证据核对见 [#670](https://github.com/huangshirui/LifeSpace/issues/670)，旧版本行不得当作最新 E2E。
 
 ## Status legend
 
@@ -24,7 +24,9 @@
 | OAuth | Authorization code / PKCE, refresh / revoke, Resource-bound execution | ✅ | Identity 0.19.0 已部署；真实 Production CIMD 授权、撤销及重连通过；未重放旧 Token |
 | OAuth | Console-managed CIMD / DCR admission | ✅ | 当前 Identity 准入策略、网络和 limiter 约束；CIMD 显式 freshness 上限五分钟；ChatGPT 冷缓存上游 403 仍待解决 #580 |
 | MCP | Current Server configuration / enabled state | ✅ | Core schema 79，配置不产生底层 Authority |
-| MCP | Core generic Operation Projection / private protocol Adapter | ✅ | Core 95c3fb5d + private Adapter cc15736；内部凭据已同步，真实 Production Discovery、读取及重连通过 |
+| MCP | Core generic Operation Projection / private protocol Adapter | ✅ | Core 1ca3e04 + Adapter 5639fdd；exact production deployments passed; historical Discovery/read evidence not latest Batch E2E |
+| MCP | OAuth Native model Batch create/update/delete | ✅ | #665; 1–20 homogeneous Native items; existing atomic Batch / non-atomic Bulk; exact base authority; direct Staging 20/20 create/update/delete and cleanup verified |
+| MCP | Represented User Batch live acceptance | ❓ | Repeatable matching base Delegation required for multiple items; real once-only/revocation/selector testing and Production tool discovery pending #665 |
 | OAuth | Core/Account Person Directory consent projection | ✅ | Core and Account 95c3fb5d deployed; owner-confirmed actual Person preview and read, #581 closed |
 | MCP | Private Resource Server credential recovery | ✅ | #43602173685 actual synthetic negative-token probe passed after Adapter-only synchronization; real positive read and reconnect passed, #585 closed |
 | MCP | Real Production CIMD consent / discovery / read / cold-cache reconnect | ✅ | 2026-11-15 two successful cycles, old authorization revoked; #580 intermittent availability remains open |
@@ -110,18 +112,18 @@
 | Health Observation | 1 | ✅ | `health_observation` |
 | Health Regimen | 1 | ✅ | `health_regimen` |
 
-Active Model Contract: `mct_143d1f71246161628208ae657ef4a73b1c20fe4714384bc2e2e22d886fda1b56`
+Active Model Contract: `mct_e915b2c08bb199005f1fd438d3d3f41a98fa6cd148ea0a58c0cccf82e75b35a1`
 
 > Space Person Directory 是 Kernel first-class resource，因此不会作为 ordinary model 出现在本表。
 
 ## Release binding
 
-- Release date: **2026-11-14 (UTC+8)**
-- Exact production SHA: `95c3fb5d4d40a88cf68f9e32a65aedb9c4dfa159`
-- Production workflow: **[#43605536269](https://github.com/huangshirui/LifeSpace/actions/runs/43605536269)** — ✅ success
-- Changes: Activity v3 #579; CIMD freshness #582/#584; Person consent preview #587; private Adapter Resource Secret recovery #586. Prior security changes retained.
-- Core: Kernel `0.54.0` / schema `79`
-- Identity: contract `0.19.0` / schema `19`
+- Release date: **2026-11-29 (UTC+8)**
+- Exact production SHA: `1ca3e04c479d81c9330ad2692e3a177aaa662a96`
+- Production workflow: **[Platform #46276594641](https://github.com/huangshirui/LifeSpace/actions/runs/46276594641)** — ✅ success
+- Changes: #665 OAuth MCP Native Batch (exact Core and Adapter release); intervening feature reconciliation [#670](https://github.com/huangshirui/LifeSpace/issues/670).
+- Core: Kernel `0.59.0` / schema `86`
+- Identity: contract `0.19.0` / schema `20`
 - APAC exact-candidate performance + Platform Golden Flow prerequisite: ✅ success
 - Production HTTP convergence + Cloudflare isolation/bindings: ✅ success
 - Production `lsp_svc_* -> Core -> Identity introspection` + active Model Contract verification: ✅ success
@@ -130,7 +132,7 @@ Active Model Contract: `mct_143d1f71246161628208ae657ef4a73b1c20fe4714384bc2e2e2
 - Production Model Admin 使用已配置的专用 `models:manage` `lsp_svc_*`，不再每次通过 Bootstrap 临时创建 Application/User/Principal/Token 或直接删除生产 Identity D1
 - 正式 APAC User JWT + Service Token 性能门禁：✅；临时 Probe/Smoke Authority Cleanup：✅
 
-- 独立 Console [#43533673820](https://github.com/huangshirui/LifeSpace/actions/runs/43533673820)、Account [#43606678174](https://github.com/huangshirui/LifeSpace/actions/runs/43606678174)、private MCP Adapter [#43362441505](https://github.com/huangshirui/lifespace-adapters/actions/runs/43362441505) 部署通过；真实 Production CIMD/MCP read、重连/撤销已验证；更广泛 Delegation/写入与否定矩阵仍独立。
+- 独立发布：[Console #45943138606](https://github.com/huangshirui/LifeSpace/actions/runs/45943138606), `c744608`; [Account #46268834005](https://github.com/huangshirui/LifeSpace/actions/runs/46268834005), `7268db2`; [private MCP Adapter #46278461236](https://github.com/huangshirui/lifespace-adapters/actions/runs/46278461236), `5639fdd387fc5e8237bb2a43d207a6408628e2fa`；历史 Production read/reconnect 验收独立；本次 Batch 实际写入在 Staging，Production tool discovery 和 represented-user E2E 待验收。
 
 Feature Matrix 状态必须由成功的 production workflow 明确推进，不以 main / staging / downstream consumer 状态代替 production 事实。
 
