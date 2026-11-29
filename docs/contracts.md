@@ -1,3 +1,19 @@
+## Generic Operations candidate · encrypted Native File protocol
+
+The current Native file_upload operation input schema requires `data.encryption=lsf1` on begin for encrypted fields only, and forbids it on complete or ordinary fields. Core forwards the explicit client declaration, never automatically adds it. file_read may return encrypted opaque bytes with transfer metadata. Existing operation selector, authority and External schema unchanged. Adapter/client schema handling still requires joint acceptance. Not deployed.
+
+## Kernel 0.59.0 candidate · Native encrypted upload opt-in
+
+Create File Upload Session accepts optional body `encryption: "lsf1"` on both canonical and model-scoped routes. It is required for Native encrypted fields and must be omitted for ordinary, Icon and External targets. After normal authority checks, mismatched/unknown declarations return 422 before session creation or URL signing. The model is authoritative; this is a protocol acknowledgement, not a new Grant or proof of encryption. No change to unencrypted upload semantics. Not deployed.
+
+## Kernel 0.59.0 candidate · Model-scoped Space wrapper read
+
+Optional `modelKey` on GET Space encryption selects the current Native encrypted model, requires direct User `resources:read` and current model read authority/policy, returns the same source Space wrapper or null; inaccessible model is opaque 404. No new path, operation fingerprint, Scope or Grant. Space-wide GET without modelKey and owner-only POST/PATCH unchanged. Candidate only, not deployed.
+
+## Kernel 0.59.0 · Space encryption envelope / 空间密钥封套（开发候选，未部署）
+
+Additive Candidate Public GET/POST/PATCH `/api/v1/spaces/{spaceId}/encryption`. GET returns current envelope or null, POST initializes revision 1 once, PATCH uses `expectedRevision` and `envelope` to rewrap the same key version. Exact bounded Argon2id v19 (64 MiB, 3 iterations, parallelism 1) and AES-256-GCM wrapper shape, canonical base64url, no server password processing; parameters remain provisional pending client benchmarks and protocol acceptance. Direct User scopes and Space authority apply, mutations require Owner. Responses carrying envelope are no-store. No stable operation is removed or changed; no Model Contract change or encrypted field activation. Model-only Grant projection pending. Do not deploy this incomplete feature separately.
+
 ## Generic Operations 0.7.0 · Exact approved-operation contract preview (development candidate)
 
 The existing current operation discovery route accepts represented OAuth only for an exact approved modelKey + operation and its matching signed Delegation header. Current OAuth, server exposure, actual credential scopes, Application/Space authority and the live Delegation chain are checked. It reuses the existing Core-owned schema projection (Native immutable Model Contract, Person and External current contract) without consuming a single-use Delegation or exposing record data. No generic invoke route or broader authority is added. Native PATCH missing/invalid version retains INVALID_REQUEST/400 and may include bounded data.version diagnostics after current model write authority. Provider-specific schema completeness remains subject to the canonical provider contract. Pending CI and real acceptance; not deployed.
@@ -494,3 +510,7 @@ Candidate Core Kernel `0.55.0` adds the Space member Model Access Ceiling GET/PU
 ### Standalone Semantic Relation endpoint selectors (development candidate)
 
 The existing standalone relation create/delete/get/query HTTP contract described in `docs/semantic-relations.md` accepts an optional `X-LifeSpace-Target-Delegation-Id` only alongside the current source `X-LifeSpace-Delegation-Id`. This is a protocol-neutral additive selector for the existing relation operation; no change to model definition, immutable single-scope Delegations or ordinary record input contract. Both endpoints are independently authorized; mutations audit both chains in one Change and reads conditionally consume both chains before disclosure. Pair query requires both full endpoint references. This candidate does not expose the selector to OAuth exact-operation execution or Batch; those are separate acceptance gates.
+
+## Account 0.9.0 candidate · Space encryption management
+
+Account adds same-origin GET Space wrapped config and CSRF-protected POST initialize/rewrap with exact confirmation target and envelope-only body, mapping to Core GET/POST/PATCH under existing current user authority. Core alone verifies Owner and revision. No password, raw key, new scope or persistence. Client assets are built locally; not deployed.

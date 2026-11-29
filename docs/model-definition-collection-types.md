@@ -87,3 +87,8 @@ These field types are logical Canonical values. Current Native typed storage enc
 External Models use the same logical definitions. Provider-specific option IDs, colors, signed-URL implementation details or other UI/storage metadata remain Adapter metadata unless they have a separate provider-neutral canonical semantic.
 
 Conformance-ID: MDV1-COLLECTION-FIELD-TYPES-01
+
+
+### Native encrypted File candidate
+
+`encrypted: true` applies to content only for `file` / `file_list`. Begin requires `encryption: "lsf1"`; returns preallocated File ID and transfer metadata. Original byte size limit remains 100 MiB. lsf1 is ASCII LSF1 + big-endian uint32 keyVersion + 12-byte nonce + AES-GCM ciphertext/tag (36-byte total overhead), with source Space/File ID/key version bound by AAD. Transfer MIME is application/octet-stream. Core validates header and length on the same streamed R2 snapshot; clients authenticate and decrypt. Ready references must be same Space and match immutable encryption mode; encrypted File cannot be record icon. No External/file_ref_list changes. Candidate not deployed.

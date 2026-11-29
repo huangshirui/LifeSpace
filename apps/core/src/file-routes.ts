@@ -1,3 +1,5 @@
+import { FILE_CIPHERTEXT_MIME, NATIVE_MAX_FILE_BYTES, FILE_KEY_VERSION, nativeFileEncryptionMetadata, encryptedFileTransferSize, promoteEncryptedFile, requireFileUploadEncryption } from "./native-file-encryption";
+import { createSpaceKeyVersionReader } from "./encrypted-mutation";
 import { AwsClient } from "aws4fetch";
 import type { Context, Hono } from "hono";
 import type { AuthorityD1Timing, Bindings, Principal, Variables } from "./env";
@@ -26,7 +28,7 @@ type Destination = "native" | "external";
 
 const UPLOAD_TTL_SECONDS = 15 * 60;
 const DOWNLOAD_TTL_SECONDS = 5 * 60;
-const NATIVE_MAX_BYTES = 100 * 1024 * 1024;
+const NATIVE_MAX_BYTES = NATIVE_MAX_FILE_BYTES;
 
 export type UploadSessionRow = {
   id: string;
@@ -40,6 +42,7 @@ export type UploadSessionRow = {
   name: string;
   content_type: string;
   expected_size: number;
+  encryption_key_version?: number | null;
   status: "pending" | "executing" | "completed" | "failed" | "unknown" | "expired";
   error_code: string | null;
   application_id: string;
@@ -58,6 +61,7 @@ type ResolvedTarget = {
   maxBytes: number;
   decision: ModelAccessDecision;
   nativeModel?: PublishedModel;
+  encrypted?: boolean;
   externalModel?: ExternalModel;
 };
 
@@ -177,7 +181,7 @@ async function resolveTarget(
     ...(recordId ? { recordId } : {}),
   }, observeAuthorityBatch);
   if (decision.authority.singleUse) throw new ApiError("FILE_UPLOAD_SINGLE_USE_UNSUPPORTED", "Multi-step upload cannot use a single-use Delegation", 422);
-  return { destination: "native", maxBytes: NATIVE_MAX_BYTES, decision, nativeModel: model };
+  return { destination: "native", maxBytes: NATIVE_MAX_BYTES, decision, nativeModel: model, encrypted: field.encrypted === true };
 }
 
 async function loadSession(env: Bindings, spaceId: string, uploadId: string): Promise<UploadSessionRow> {
@@ -190,7 +194,7 @@ async function loadSession(env: Bindings, spaceId: string, uploadId: string): Pr
 async function createSession(context: Context<AppEnv>) {
   const input = object(await context.req.json<unknown>().catch(() => null));
   const routeModel = context.req.param("modelKey");
-  onlyKeys(input, routeModel ? ["fieldKey", "recordId", "name", "contentType", "size"] : ["modelKey", "fieldKey", "recordId", "name", "contentType", "size"]);
+  onlyKeys(input, routeModel ? ["fieldKey", "recordId", "name", "contentType", "size", "encryption"] : ["modelKey", "fieldKey", "recordId", "name", "contentType", "size", "encryption"]);
   const modelKey = bounded(routeModel ?? input.modelKey, "modelKey", 63);
   const fieldKey = bounded(input.fieldKey, "fieldKey", 63);
   const recordId = input.recordId === undefined || input.recordId === null ? null : bounded(input.recordId, "recordId", 256);
@@ -203,6 +207,8 @@ async function createSession(context: Context<AppEnv>) {
   }
   const spaceId = context.req.param("spaceId")!;
   const target = await resolveTarget(context.env, context.get("principal"), spaceId, modelKey, fieldKey, recordId, delegationId(context));
+  // Check before allocating a session or signing any writable staging URL.
+  requireFileUploadEncryption(target.encrypted === true, input.encryption);
   if (size > target.maxBytes) throw new ApiError("FILE_TOO_LARGE", `File exceeds the field upload limit of ${target.maxBytes} bytes`, 413);
   const execution = target.decision.principal;
   const executionActor = actor(execution);
@@ -211,26 +217,39 @@ async function createSession(context: Context<AppEnv>) {
   const objectKey = target.destination === "native" ? `uploads/native/${spaceId}/${uploadId}` : `uploads/external/${spaceId}/${uploadId}`;
   const now = new Date();
   const expiresAt = new Date(now.getTime() + UPLOAD_TTL_SECONDS * 1000).toISOString();
-  const uploadUrl = await presignR2Object(context.env, objectKey, "PUT", UPLOAD_TTL_SECONDS, contentType);
+  const encrypted = target.encrypted === true;
+  if (encrypted && (await createSpaceKeyVersionReader(context.env, spaceId)())?.key_version !== FILE_KEY_VERSION) {
+    throw new ApiError("SPACE_ENCRYPTION_NOT_INITIALIZED", "Space encryption is not initialized", 409);
+  }
+  const encryption = encrypted ? nativeFileEncryptionMetadata(size, FILE_KEY_VERSION) : undefined;
+  const transferType = encryption?.transferContentType ?? contentType;
+  const uploadUrl = await presignR2Object(context.env, objectKey, "PUT", UPLOAD_TTL_SECONDS, transferType);
   await context.env.DB.prepare(`INSERT INTO file_upload_sessions(
     id,space_id,model_key,field_key,record_id,destination,file_id,object_key,name,content_type,expected_size,status,
-    application_id,principal_type,principal_id,actor_type,actor_id,expires_at,created_at
-  ) VALUES(?,?,?,?,?,?,?,?,?,?,?,'pending',?,?,?,?,?,?,?)`).bind(
+    application_id,principal_type,principal_id,actor_type,actor_id,expires_at,created_at,encryption_key_version
+  ) VALUES(?,?,?,?,?,?,?,?,?,?,?,'pending',?,?,?,?,?,?,?,?)`).bind(
     uploadId, spaceId, modelKey, fieldKey, recordId, target.destination, fileId, objectKey, name, contentType, size,
-    execution.clientId, execution.type, execution.id, executionActor.type, executionActor.id, expiresAt, now.toISOString(),
+    execution.clientId, execution.type, execution.id, executionActor.type, executionActor.id, expiresAt, now.toISOString(), encryption?.keyVersion ?? null,
   ).run();
   return context.json(success({
     id: uploadId,
     destination: target.destination,
-    upload: { method: "PUT", url: uploadUrl, headers: { "content-type": contentType }, expiresAt },
+    ...(encryption ? { fileId, encryption } : {}),
+    upload: { method: "PUT", url: uploadUrl, headers: { "content-type": transferType }, expiresAt },
   }), 201, { "Cache-Control": "no-store" });
 }
 
+function transferSize(row: UploadSessionRow): number {
+  return row.encryption_key_version == null ? row.expected_size : encryptedFileTransferSize(row.expected_size);
+}
+function transferContentType(row: UploadSessionRow): string {
+  return row.encryption_key_version == null ? row.content_type : FILE_CIPHERTEXT_MIME;
+}
 function verifyUploadedMetadata<T extends R2Object>(object: T | null, row: UploadSessionRow): T {
   if (!object) throw new ApiError("UPLOAD_INCOMPLETE", "Uploaded object is not available", 409);
-  if (object.size !== row.expected_size) throw new ApiError("UPLOAD_MISMATCH", "Uploaded object size does not match the declared file", 409);
+  if (object.size !== transferSize(row)) throw new ApiError("UPLOAD_MISMATCH", "Uploaded object size does not match the declared file", 409);
   const actualType = object.httpMetadata?.contentType?.toLowerCase();
-  if (!actualType || actualType !== row.content_type) throw new ApiError("UPLOAD_MISMATCH", "Uploaded object content type does not match the declared file", 409);
+  if (!actualType || actualType !== transferContentType(row)) throw new ApiError("UPLOAD_MISMATCH", "Uploaded object content type does not match the declared file", 409);
   return object;
 }
 
@@ -281,6 +300,12 @@ async function completeSession(context: Context<AppEnv>) {
     const target = await measurePerformancePhase(context, "file.authority", () =>
       resolveTarget(context.env, context.get("principal"), spaceId, row.model_key, row.field_key, row.record_id, delegationId(context), authorityD1Observer(context)));
     if (target.destination !== row.destination || !sameExecution(row, target.decision.principal)) throw new ApiError("UPLOAD_AUTHORITY_CHANGED", "Upload execution authority no longer matches the session", 403);
+    if ((row.encryption_key_version != null) !== (target.encrypted === true)) {
+      throw new ApiError("UPLOAD_AUTHORITY_CHANGED", "File encryption mode no longer matches the session", 409);
+    }
+    if (target.encrypted && (row.encryption_key_version !== FILE_KEY_VERSION || (await createSpaceKeyVersionReader(context.env,spaceId)())?.key_version !== row.encryption_key_version)) {
+      throw new ApiError("SPACE_ENCRYPTION_KEY_VERSION_MISMATCH", "File key version is not current for this Space", 409);
+    }
     return target;
   };
   let authorized: ResolvedTarget | undefined;
@@ -324,21 +349,25 @@ async function completeSession(context: Context<AppEnv>) {
           ? new Uint8Array(await staged.arrayBuffer())
           : null;
         if (imageBytes) validateRecordIconImage(imageBytes, row.content_type);
+        // Encrypted bytes remain a stream; only the bounded Icon path buffers.
+        // The same validated snapshot is promoted, never a second R2 GET.
         await measurePerformancePhase(context, "file.promote_put", () =>
-          context.env.ASSETS.put(permanentKey, imageBytes ?? staged.body, { httpMetadata: { contentType: row.content_type } }));
+          row.encryption_key_version == null
+            ? context.env.ASSETS.put(permanentKey, imageBytes ?? staged.body, { httpMetadata: { contentType: transferContentType(row) } })
+            : promoteEncryptedFile(context.env.ASSETS, permanentKey, staged.body, row.expected_size, row.encryption_key_version));
         const promoted = await measurePerformancePhase(context, "file.promote_head", () =>
           context.env.ASSETS.head(permanentKey));
-        if (!promoted || promoted.size !== row.expected_size || promoted.httpMetadata?.contentType?.toLowerCase() !== row.content_type) {
+        if (!promoted || promoted.size !== transferSize(row) || promoted.httpMetadata?.contentType?.toLowerCase() !== transferContentType(row)) {
           throw new ApiError("FILE_FINALIZE_FAILED", "Promoted file verification failed", 502);
         }
         const execution = target.decision.principal;
         const executionActor = actor(execution);
         await measurePerformancePhase(context, "file.publish_batch", () => context.env.DB.batch([
           context.env.DB.prepare(`INSERT INTO files(
-            id,space_id,name,content_type,size_bytes,object_key,status,application_id,principal_type,principal_id,actor_type,actor_id,created_at
-          ) VALUES(?,?,?,?,?,?,'ready',?,?,?,?,?,?)`).bind(
+            id,space_id,name,content_type,size_bytes,object_key,status,application_id,principal_type,principal_id,actor_type,actor_id,created_at,encryption_key_version
+          ) VALUES(?,?,?,?,?,?,'ready',?,?,?,?,?,?,?)`).bind(
             row.file_id, spaceId, row.name, row.content_type, row.expected_size, permanentKey,
-            execution.clientId, execution.type, execution.id, executionActor.type, executionActor.id, completedAt,
+            execution.clientId, execution.type, execution.id, executionActor.type, executionActor.id, completedAt, row.encryption_key_version ?? null,
           ),
           context.env.DB.prepare("UPDATE file_upload_sessions SET status='completed',completed_at=? WHERE id=? AND status='executing'").bind(completedAt, row.id),
         ]));
@@ -360,6 +389,7 @@ async function completeSession(context: Context<AppEnv>) {
         name: row.name,
         contentType: row.content_type,
         size: row.expected_size,
+        ...(row.encryption_key_version == null ? {} : { encryption: nativeFileEncryptionMetadata(row.expected_size,row.encryption_key_version) }),
         createdAt: completedAt,
       }));
     } catch (error) {
@@ -442,11 +472,11 @@ export async function findDownloadableNativeFile(
         WHERE m.space_id=f.space_id AND m.user_id=? AND m.deleted_at IS NULL AND m.role='owner'
       )
     )` : "";
-  return env.DB.prepare(`SELECT f.id,f.name,f.content_type,f.size_bytes,f.object_key,f.created_at
+  return env.DB.prepare(`SELECT f.id,f.name,f.content_type,f.size_bytes,f.object_key,f.created_at,f.encryption_key_version
     FROM resource_file_links l JOIN files f ON f.id=l.file_id
     WHERE l.source_space_id=? AND l.source_model_key=? AND l.source_record_id=? AND l.field_key=? AND l.file_id=? AND f.status='ready'${originConstraint}`)
     .bind(spaceId, modelKey, recordId, fieldKey, fileId, ...(user ? [root.id,root.id] : []))
-    .first<{ id: string; name: string; content_type: string; size_bytes: number; object_key: string; created_at: string }>();
+    .first<{ id: string; name: string; content_type: string; size_bytes: number; object_key: string; created_at: string; encryption_key_version: number | null }>();
 }
 
 async function createDownload(context: Context<AppEnv>) {
@@ -527,11 +557,12 @@ async function downloadNativeFile(context: Context<AppEnv>, input: Body) {
     if (icon?.type !== "image" || icon.fileId !== fileId) throw new ApiError("FILE_NOT_FOUND", "Icon reference not found", 404);
   }
   const row = await findDownloadableNativeFile(context.env, decision.principal, spaceId, modelKey, recordId, fieldKey, fileId);
-  if (!row) throw new ApiError("FILE_NOT_FOUND", "File not found", 404);
+  if (!row || (row.encryption_key_version != null) !== (fieldKey !== RECORD_ICON_FIELD && field?.encrypted === true)) throw new ApiError("FILE_NOT_FOUND", "File not found", 404);
+  const encryption = row.encryption_key_version == null ? undefined : nativeFileEncryptionMetadata(row.size_bytes,row.encryption_key_version);
   const url = await presignR2Object(context.env, row.object_key, "GET", DOWNLOAD_TTL_SECONDS);
   const expiresAt = new Date(Date.now() + DOWNLOAD_TTL_SECONDS * 1000).toISOString();
   await consumeSingleUseRead(context.env, decision);
-  return context.json(success({ id: row.id, name: row.name, contentType: row.content_type, size: row.size_bytes, createdAt: row.created_at, url, expiresAt }), 200, { "Cache-Control": "no-store" });
+  return context.json(success({ id: row.id, name: row.name, contentType: row.content_type, size: row.size_bytes, ...(encryption ? { encryption } : {}), createdAt: row.created_at, url, expiresAt }), 200, { "Cache-Control": "no-store" });
 }
 
 async function deleteNativeFile(context: Context<AppEnv>) {

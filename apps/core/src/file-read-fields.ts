@@ -43,3 +43,13 @@ export function externalFileUploadFields(model: ExternalModel): string[] {
     .map(field => field.key).sort();
 }
 
+
+
+/** Protocol metadata follows the same current Native field eligibility.
+ * Never infer encryption from filename, MIME, or a client declaration. */
+export function nativeEncryptedFileFields(definition: unknown, upload = false): string[] {
+  const keys = upload ? nativeFileUploadFields(definition) : nativeFileReadFields(definition);
+  if (!keys.length) return [];
+  const fields = (definition as { fields: Record<string, { encrypted?: unknown }> }).fields;
+  return keys.filter(key => fields[key]?.encrypted === true);
+}

@@ -1,3 +1,5 @@
+import { encryptedCreateRecordId, extractEncryptedCreateIdentity, requireCurrentEncryptedTextKey, type SpaceKeyVersionReader } from "./encrypted-mutation";
+import { parseEncryptedText } from "./field-encryption";
 import { isRecurrenceExecutor, recurrenceMutationStatements } from "./recurrence-runtime";
 import { parseEntityRef } from "./entity-ref";
 import { parseRecurrenceRule } from "./recurrence-rule";
@@ -81,9 +83,11 @@ export type FileProjection = {
   fieldKey: string;
   fileId: string;
   ordinal: number;
+  encrypted?: boolean;
 };
 
 export type PreparedCreateMutation = {
+  recordId?: string;
   icon?: RecordIcon | null;
   data: JsonObject;
   relations: RelationProjection[];
@@ -345,6 +349,10 @@ export function normalizeCanonicalFieldValue(fieldKey: string, field: FieldDefin
     if (field.nullable) return null;
     throw new ApiError("INVALID_RESOURCE", `${fieldKey} cannot be null`, 400);
   }
+  if (field.encrypted && (field.type === "string" || field.type === "text")) {
+    if (!parseEncryptedText(value)) throw new ApiError("INVALID_RESOURCE", `${fieldKey} must contain a valid encrypted text envelope`, 400);
+    return value;
+  }
   switch (field.type) {
     case "location": {
       const parsed = parseLocationValue(value);
@@ -596,7 +604,7 @@ export function collectFileProjections(
     const value = data[fieldKey];
     if (value === undefined || value === null || (field.type !== "file" && field.type !== "file_list")) continue;
     const ids = field.type === "file_list" ? value as string[] : [value as string];
-    ids.forEach((fileId, ordinal) => files.push({ fieldKey, fileId, ordinal }));
+    ids.forEach((fileId, ordinal) => files.push({ fieldKey, fileId, ordinal, ...(field.encrypted ? { encrypted: true } : {}) }));
   }
   return files;
 }
@@ -608,13 +616,13 @@ export async function validateFileProjectionGroups(
 ): Promise<(ApiError | null)[]> {
   const ids = [...new Set(groups.flatMap((group) => group.map((entry) => entry.fileId)))];
   if (!ids.length) return groups.map(() => null);
-  const found = new Set<string>();
-  const statements = chunkD1Values(ids, 1).map((chunk) => env.DB.prepare(`SELECT id FROM files
+  const found = new Map<string, number | null>();
+  const statements = chunkD1Values(ids, 1).map((chunk) => env.DB.prepare(`SELECT id,encryption_key_version FROM files
     WHERE space_id=? AND status='ready' AND id IN (${chunk.map(() => "?").join(",")})`).bind(spaceId, ...chunk));
-  const results = await env.DB.batch<{ id: string }>(statements);
-  for (const result of results) for (const row of result.results ?? []) found.add(row.id);
-  return groups.map((group) => group.some((entry) => !found.has(entry.fileId))
-    ? new ApiError("INVALID_FILE_REFERENCE", "Every File reference must be a ready File in the same Space", 400)
+  const results = await env.DB.batch<{ id: string; encryption_key_version: number | null }>(statements);
+  for (const result of results) for (const row of result.results ?? []) found.set(row.id,row.encryption_key_version ?? null);
+  return groups.map((group) => group.some((entry) => !found.has(entry.fileId) || (entry.encrypted ? found.get(entry.fileId) !== 1 : found.get(entry.fileId) !== null))
+    ? new ApiError("INVALID_FILE_REFERENCE", "Every File reference must be a ready File in the same Space and match field encryption", 400)
     : null);
 }
 
@@ -628,12 +636,14 @@ export function prepareCreateGenericMutation(
   input: unknown,
   trustedCapabilityInput = false,
 ): PreparedCreateMutation {
+  const identity = extractEncryptedCreateIdentity(model.definition, input);
   const data = validateResourceData(
     model.definition,
-    stripPresentation(input),
+    stripPresentation(identity.fields),
     trustedCapabilityInput ? "create_internal" : "create",
   );
   return {
+    ...(identity.recordId ? { recordId: identity.recordId } : {}),
     icon: optionalRecordIcon(input),
     data,
     relations: collectRelationProjections(model.definition, data),
@@ -798,8 +808,10 @@ export async function planCreateGenericMutation(
   attribution: MutationAttribution = {},
   timestamp = new Date().toISOString(),
   reservedRecordId?: string,
+  readEncryptionKey?: SpaceKeyVersionReader,
 ): Promise<ResourceMutationPlan> {
-  const id = reservedRecordId ?? createId();
+  const id = encryptedCreateRecordId(model.definition, prepared.data, prepared.recordId, reservedRecordId) ?? createId();
+  await requireCurrentEncryptedTextKey(env, spaceId, model.definition, prepared.data, readEncryptionKey);
   await validateIconFile(env, principal, spaceId, model.key, null, prepared.icon);
   const mutationToken = changeId();
   const storageType = resourceAuditStorageType(principal.type);
@@ -901,6 +913,7 @@ export async function planUpdateGenericMutation(
   actionKey?: string,
   attribution: MutationAttribution = {},
   timestamp = new Date().toISOString(),
+  readEncryptionKey?: SpaceKeyVersionReader,
 ): Promise<ResourceMutationPlan> {
   if (previous.id === "" || previous.spaceId !== spaceId || previous.modelKey !== model.key) {
     throw new ApiError("RESOURCE_NOT_FOUND", "Resource not found", 404);
@@ -909,6 +922,7 @@ export async function planUpdateGenericMutation(
     throw new ApiError("VERSION_CONFLICT", "Resource version is stale", 409);
   }
 
+  await requireCurrentEncryptedTextKey(env, spaceId, model.definition, prepared.data, readEncryptionKey);
   await validateIconFile(env, principal, spaceId, model.key, previous.id, prepared.icon);
   const mutationToken = changeId();
   const nextVersion = previous.version + 1;

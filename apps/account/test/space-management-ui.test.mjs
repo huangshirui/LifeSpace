@@ -31,6 +31,7 @@ async function fixture(hash,access="owner",holdInvites=false){
     const base="/api/account/spaces/"+A;
     if(url===base)return Response.json({data:{...info,access}});
     if(url===base+"/members")return Response.json({data:[member]});
+    if(url===base+"/encryption")return Response.json({data:null});
     if(url===base+"/invites"){
       if(holdInvites){holdInvites=false;return new Promise(resolve=>{releaseInvites=()=>resolve(Response.json({data:[invite]}));});}
       return Response.json({data:[invite]});
@@ -92,4 +93,23 @@ test("Invitation plaintext stays in the one-time dialog and is cleared on close"
   assert.equal(t.element("space-operation-code").value,"");
   assert.equal(t.element("space-operation-dialog").open,false);
   assert.ok(!contains(t.element("space-detail"),token));
+});
+
+test("Space settings shows encryption initialization only to Owner",async()=>{
+  for(const access of ["owner","admin","viewer"]){
+    const t=await fixture("#spaces/"+A+"/settings",access);await flush();
+    assert.ok(contains(t.element("space-detail"),"数据加密"));
+    assert.ok(contains(t.element("space-detail"),"尚未设置加密密码"));
+    assert.equal(contains(t.element("space-detail"),"设置加密密码")&& !contains(t.element("space-detail"),"仅空间所有者"),access==="owner");
+  }
+});
+
+test("Leaving and returning to Space settings refreshes encryption metadata",async()=>{
+  const t=await fixture("#spaces/"+A+"/settings");await flush();
+  const count=()=>t.requests.filter(r=>r.url.endsWith("/encryption")).length;
+  const before=count();assert.ok(before>=1);
+  t.location.hash="#account";t.exposed.navigate();
+  t.location.hash="#spaces/"+A+"/settings";t.exposed.navigate();await flush();await flush();
+  assert.ok(count()>before);
+  assert.ok(contains(t.element("space-detail"),"尚未设置加密密码"));
 });

@@ -207,3 +207,11 @@ dialog p{font-size:14px;line-height:1.7;color:#61758b}
 .space-section-content{min-width:0}.space-section-content>.member-list{margin-top:12px}
 
 #space-create-dialog,#space-join-dialog,#space-operation-dialog,#space-settings-dialog{max-height:calc(100dvh - 32px);overflow:auto;box-sizing:border-box}
+
+.space-encryption{margin-top:1rem;padding-top:1rem;border-top:1px solid var(--border,#d8dce3)}
+.space-encryption h4{margin:0 0 .5rem;font-size:1rem}
+.space-encryption-controls,.space-encryption-form{display:flex;flex-direction:column;align-items:flex-start;gap:.65rem;margin:.75rem 0}
+.space-encryption-field{display:flex;flex-direction:column;gap:.3rem;width:min(100%,24rem)}
+.space-encryption-field input{width:100%;box-sizing:border-box}
+.space-encryption-ack{display:flex;align-items:flex-start;gap:.5rem;font-size:.85rem}
+.space-encryption-ack input{width:auto;flex:0 0 auto}

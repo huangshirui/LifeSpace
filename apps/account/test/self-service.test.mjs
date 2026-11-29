@@ -12,7 +12,7 @@ const avatarUrl="https://auth-staging.example.test/assets/users/"+USER+"/avatar"
 
 function setup({spaceRole="owner",settingsStatus=200}={}){
   const requests=[];
-  let displayName="Test User",email="old@example.test",version=2,linked=true,ceiling=null;
+  let displayName="Test User",email="old@example.test",version=2,linked=true,ceiling=null,encryption=null;
   let spaceVersion=3,spaceName="My Space",spaceTimezone="Asia/Shanghai",active=true,memberVersion=1,memberRole="editor",memberActive=true,inviteRevoked=false;
   const inviteId="inv_"+"f".repeat(32),inviteToken="LS-ABCD-EFGH-JKLM-NPQR";
   const env={
@@ -72,6 +72,21 @@ function setup({spaceRole="owner",settingsStatus=200}={}){
       if(path===memberPath+"/task"&&req.method==="DELETE"){ceiling=null;return new Response(null,{status:204});}
       if(path.includes("/members/usr_denied/model-access"))return Response.json({error:{code:"FORBIDDEN"}},{status:403});
       const settingsPath="/api/v1/spaces/"+SPACE;
+      if(path===settingsPath+"/encryption"){
+        if(req.method==="GET")return Response.json({data:encryption});
+        if(spaceRole!=="owner")return new Response(null,{status:403});
+        const body=await req.json();
+        if(req.method==="POST"){
+          if(encryption)return new Response(null,{status:409});
+          assert.deepEqual(Object.keys(body).sort(),["kdf","keyVersion","wrappedDek"]);
+          encryption={...body,revision:1};return Response.json({data:encryption},{status:201});
+        }
+        if(req.method==="PATCH"){
+          if(body.expectedRevision!==encryption?.revision)return new Response(null,{status:409});
+          assert.deepEqual(Object.keys(body).sort(),["envelope","expectedRevision"]);
+          encryption={...body.envelope,revision:encryption.revision+1};return Response.json({data:encryption});
+        }
+      }
       const member=settingsPath+"/members/usr_child";
       if(path===member&&req.method==="PATCH"){
         const input=await req.json();
@@ -342,4 +357,38 @@ test("Space avatar uses exact target, current version and existing User authorit
   assert.equal((await upload(SPACE,3,a.csrf,"text/plain")).status,422);
   const good=await upload();assert.equal(good.status,200);assert.equal((await good.json()).data.version,4);
   assert.equal((await upload()).status,409);
+});
+
+
+test("Account encryption accepts only bounded wrapped envelopes with verified user CSRF and Core Owner authority",async()=>{
+  const t=setup(),a=await t.auth(),base="/api/account/spaces/"+SPACE+"/encryption";
+  const envelope={keyVersion:1,kdf:{algorithm:"argon2id",version:19,memoryKiB:65536,iterations:3,parallelism:1,salt:"AAECAwQFBgcICQoLDA0ODw"},wrappedDek:{algorithm:"A256GCM",nonce:"AAECAwQFBgcICQoL",ciphertext:"GUfL9k8i3Pg1rJFfIBkQ0VmNVF-iwy75liNtw1CxgzO3PXfd5VV9_5_MRPph6B1S"}};
+  const init={intent:"initialize-space-encryption",confirmSpaceId:SPACE,envelope};
+  assert.deepEqual(await (await t.request(base)).json(),{data:null});
+  assert.equal((await t.post(base+"/initialize",init,{...a,csrf:"bad"})).status,403);
+  assert.equal((await t.post(base+"/initialize",init,a,{origin:"https://other.test"})).status,403);
+  for(const bad of [{...init,password:"forbidden"},{...init,confirmSpaceId:created},{...init,envelope:{...envelope,rawDek:"forbidden"}},{...init,envelope:{...envelope,kdf:{...envelope.kdf,memoryKiB:1}}}]){
+    assert.equal((await t.post(base+"/initialize",bad,a)).status,422);
+  }
+  assert.equal((await t.post(base+"/initialize",{...init,password:"x".repeat(5000)},a)).status,413);
+  assert.equal(t.requests.filter(r=>r.path.endsWith("/encryption")&&r.method!=="GET").length,0);
+  const saved=await t.post(base+"/initialize",init,a);
+  assert.equal(saved.status,201);assert.equal(saved.headers.get("cache-control"),"no-store");
+  assert.deepEqual((await saved.json()).data,{...envelope,revision:1});
+  assert.equal((await t.post(base+"/initialize",init,a)).status,409);
+  const patch={intent:"rewrap-space-encryption",confirmSpaceId:SPACE,expectedRevision:1,envelope};
+  assert.equal((await t.post(base+"/rewrap",patch,a)).status,200);
+  assert.equal((await t.post(base+"/rewrap",patch,a)).status,409);
+  assert.equal((await (await t.request(base)).json()).data.revision,2);
+  const nonowner=setup({spaceRole:"admin"}),n=await nonowner.auth();
+  assert.equal((await nonowner.post(base+"/initialize",init,n)).status,403);
+  assert.equal((await t.request(base+"?modelKey=x")).status,400);
+});
+test("only dedicated crypto Worker response permits local WebAssembly",async()=>{
+  const t=setup();
+  const worker=await t.request("/crypto/argon2-worker.mjs");
+  const csp=worker.headers.get("content-security-policy");
+  assert.ok(csp.includes("'wasm-unsafe-eval'"));assert.ok(csp.includes("connect-src 'none'"));
+  assert.ok(!(await t.request("/center")).headers.get("content-security-policy").includes("wasm-unsafe-eval"));
+  assert.ok(!(await t.request("/crypto/browser.mjs")).headers.get("content-security-policy").includes("wasm-unsafe-eval"));
 });

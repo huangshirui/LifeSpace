@@ -1,3 +1,7 @@
+import type { Bindings, Principal } from "../src/env";
+import { publishModelDefinition } from "../src/model-registry";
+import { initializeSpaceEncryption, SPACE_KDF_PROFILE } from "../src/space-encryption";
+import { encodeEncryptedText, textFieldAad } from "../src/field-encryption";
 import { env } from "cloudflare:workers";
 import { sign } from "hono/jwt";
 import { describe, expect, it } from "vitest";
@@ -171,4 +175,88 @@ describe("first-class Batch Runtime", () => {
       .bind(third).first<{ consumed_at: string | null }>();
     expect(state?.consumed_at).toBeNull();
   });
+});
+
+
+describe("published encrypted Native model Batch, Bulk and Grant",()=>{
+  it("uses client identities, preserves ciphertext, rejects bad writes and rolls back atomically",async()=>{
+    const {privateKey,publicKey}=await keys();
+    const db=(env as unknown as TestEnv).DB, bindings={DB:db} as Bindings;
+    const newId=(prefix:string)=>prefix+"_"+crypto.randomUUID().replaceAll("-","");
+    const userId=newId("usr"),readerId=newId("usr"),spaceId=newId("spc"),otherSpace=newId("spc"),now=new Date().toISOString();
+    const model="enc_batch_"+newId("m").slice(2,14);
+    await seed(userId,spaceId);await seed(userId,otherSpace);
+    const principal:Principal={type:"user",id:userId,clientId:"batch-test-app",tokenId:newId("tok"),scopes:["spaces:manage","spaces:read","resources:read","resources:write"]};
+    await publishModelDefinition(bindings,{type:"service",id:newId("svc"),clientId:"lifespace-platform-admin",tokenId:newId("tok"),scopes:["models:manage"]},{
+      definitionVersion:1,key:model,display:{singular:"Encrypted batch",plural:"Encrypted batches"},
+      fields:{title:{type:"string",required:true},secret:{type:"text",nullable:true,encrypted:true}},access:["read","write"],
+    },"initial");
+    await db.prepare("INSERT INTO application_model_access(application_id,model_key,max_access,created_by_type,created_by_id) VALUES(?,?,?,?,?)").bind(principal.clientId,model,"write","user",userId).run();
+    const b64=(length:number)=>btoa(String.fromCharCode(...new Uint8Array(length))).replaceAll("+","-").replaceAll("/","_").replace(/=+$/u,"");
+    const envelope={keyVersion:1,kdf:{...SPACE_KDF_PROFILE,salt:b64(16)},wrappedDek:{algorithm:"A256GCM",nonce:b64(12),ciphertext:b64(48)}};
+    await initializeSpaceEncryption(bindings,principal,spaceId,envelope);
+    const key=await crypto.subtle.generateKey({name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
+    const secret="synthetic secret never persisted in clear";
+    async function wire(id:string,version=1,space=spaceId){
+      const nonce=crypto.getRandomValues(new Uint8Array(12));
+      const ciphertext=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv:nonce,additionalData:textFieldAad(space,model,id,"secret",version)},key,new TextEncoder().encode(secret)));
+      return encodeEncryptedText({keyVersion:version,nonce,ciphertext});
+    }
+    const bearer=await token(privateKey,userId), reader=await token(privateKey,readerId);
+    const app=createApp(), envBindings={DB:db,IDENTITY_PUBLIC_KEY:publicKey,ENVIRONMENT:"test"};
+    const base="/api/v1/spaces/"+spaceId,collection=base+"/models/"+model+"/records";
+    const req=(path:string,body?:unknown,method="POST",jwt=bearer)=>app.request("http://localhost"+path,{method,headers:auth(jwt),...(body===undefined?{}:{body:JSON.stringify(body)})},envBindings);
+    const op=(id:string,value:unknown)=>({operation:"create",modelKey:model,data:{id,title:"visible",secret:value}});
+    const a=newId("rec"),b=newId("rec"),wa=await wire(a),wb=await wire(b);
+    const good=await req(base+"/models/batch",{operations:[op(a,wa),op(b,wb)]});
+    expect(good.status).toBe(200);
+    const goodBody=(await json(good)).data;
+    expect(goodBody.items.map((i:any)=>i.recordId)).toEqual([a,b]);
+    expect((await db.prepare("SELECT COUNT(*) AS count FROM resource_changes WHERE change_set_id=?").bind(goodBody.changeSetId).first<{count:number}>())?.count).toBe(2);
+    for(const [id,value] of [[a,wa],[b,wb]]){
+      const read=await req(collection+"/"+id,undefined,"GET");
+      expect(read.status).toBe(200);
+      const body=JSON.stringify(await json(read));expect(body).toContain(value);expect(body).not.toContain(secret);
+    }
+    const rollback=newId("rec"),bad=newId("rec"),wrong=newId("rec");
+    const invalid=await req(base+"/models/batch",{operations:[op(rollback,await wire(rollback)),op(bad,secret)]});
+    expect(invalid.status).toBe(400);
+    expect(await db.prepare("SELECT id FROM resource_records WHERE id=?").bind(rollback).first()).toBeNull();
+    const rejectedVersion=await req(base+"/models/batch",{operations:[op(wrong,await wire(wrong,2))]});
+    expect(rejectedVersion.status).toBe(409);
+    const missingKeyId=newId("rec");
+    const missingKey=await req("/api/v1/spaces/"+otherSpace+"/models/batch",{operations:[op(missingKeyId,await wire(missingKeyId,1,otherSpace))]});
+    expect(missingKey.status).toBe(409);
+    const noIdentity=await req(base+"/models/batch",{operations:[{operation:"create",modelKey:model,data:{title:"visible",secret:wa}}]});
+    expect(noIdentity.status).toBe(400);
+    const collisionSafe=newId("rec");
+    const collision=await req(base+"/models/batch",{operations:[op(collisionSafe,await wire(collisionSafe)),op(a,wa)]});
+    expect(collision.status).toBe(409);
+    expect(await db.prepare("SELECT id FROM resource_records WHERE id=?").bind(collisionSafe).first()).toBeNull();
+    const bulkGood=newId("rec"),bulkBad=newId("rec"),bulkConflict=newId("rec"),bulkWire=await wire(bulkGood);
+    const bulk=await req(base+"/models/bulk",{operations:[op(bulkGood,bulkWire),op(bulkBad,secret),op(a,wa),op(bulkConflict,await wire(bulkConflict,2))]});
+    expect(bulk.status).toBe(200);
+    const bulkBody=(await json(bulk)).data;
+    expect(bulkBody.items.map((i:any)=>i.status)).toEqual(["succeeded","failed","failed","failed"]);
+    expect(bulkBody.items[0].recordId).toBe(bulkGood);
+    expect(bulkBody.items[2].error.code).toBe("RECORD_ID_CONFLICT");
+    expect(bulkBody.items[3].error.code).toBe("SPACE_ENCRYPTION_KEY_VERSION_MISMATCH");
+    const history=await db.prepare("SELECT * FROM resource_changes WHERE space_id=? AND model_key=?").bind(spaceId,model).all();
+    const historyJson=JSON.stringify(history.results);
+    expect(historyJson).toContain(wa);expect(historyJson).toContain(bulkWire);expect(historyJson).not.toContain(secret);
+    // Model-only user Grant does not confer Space membership or management.
+    const grantId=newId("grt");
+    const envelopePath=base+"/encryption?modelKey="+model;
+    expect((await req(envelopePath,undefined,"GET",reader)).status).toBe(404);
+    await db.prepare("INSERT INTO data_grants(id,source_space_id,grantee_type,grantee_id,resource_type,resource_id,permission,created_by_user_id,created_at) VALUES(?,?,?,?,?,?,?,?,?)").bind(grantId,spaceId,"user",readerId,"model",model,"read",userId,now).run();
+    const projected=await req(envelopePath,undefined,"GET",reader);
+    expect(projected.status).toBe(200);
+    expect((await json(projected)).data).toEqual({...envelope,revision:1});
+    expect((await req(base+"/encryption",undefined,"GET",reader)).status).toBe(403);
+    expect((await req(collection+"/"+a,undefined,"GET",reader)).status).toBe(200);
+    expect((await req(base+"/models/batch",{operations:[op(newId("rec"),wa)]},"POST",reader)).status).toBe(403);
+    await db.prepare("UPDATE data_grants SET revoked_at=? WHERE id=?").bind(now,grantId).run();
+    expect((await req(envelopePath,undefined,"GET",reader)).status).toBe(404);
+    expect((await req(collection+"/"+a,undefined,"GET",reader)).status).toBeGreaterThanOrEqual(400);
+  },30000);
 });

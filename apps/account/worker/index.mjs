@@ -1,3 +1,4 @@
+import {parseConfig} from "../../../sdk/crypto/protocol.mjs";
 // LifeSpace Account: same-origin OAuth Consent BFF, no independent data store.
 // Access JWT and LifeSpace tokens must never enter browser responses or logs.
 const ACCESS_HEADER = "cf-access-jwt-assertion";
@@ -41,6 +42,7 @@ function projectInvite(item,created=false) {
     ...(created?{token:item.token}:{tokenPrefix:item.tokenPrefix})};
 }
 const ACCOUNT_SPACE_SETTINGS = /^\/api\/account\/spaces\/(spc_[A-Za-z0-9_-]{3,128})\/(update|close|leave)$/u;
+const ACCOUNT_SPACE_ENCRYPTION = new RegExp("^/api/account/spaces/(spc_[a-f0-9]{32})/encryption(?:/(initialize|rewrap))?$","u");
 const ACCOUNT_SPACE_DETAIL = /^\/api\/account\/spaces\/(spc_[A-Za-z0-9_-]{3,128})(?:\/(members))?$/u;
 const SPACE_ROLES = new Set(["owner","admin","editor","viewer"]);
 const ACCOUNT_MODEL_ACCESS = /^\/api\/account\/spaces\/(spc_[A-Za-z0-9_-]{3,124})\/members\/(usr_[A-Za-z0-9_-]{3,124})\/model-access(?:\/([a-z][a-z0-9_]{1,62}))?$/u;
@@ -256,6 +258,38 @@ function callbackValid(value) {
       && !url.username && !url.password && url.searchParams.has("code");
   } catch { return false; }
 }
+function closedEncryptionObject(value,keys){
+  return isObject(value)&&Object.keys(value).length===keys.length&&keys.every(k=>Object.hasOwn(value,k));
+}
+async function readEncryptionBody(req){
+  const reader=req.body?.getReader();
+  if(!reader)throw Error("INVALID_BODY");
+  const decoder=new TextDecoder("utf-8",{fatal:true});
+  let size=0,text="";
+  try{
+    while(true){
+      const {done,value}=await reader.read();if(done)break;
+      size+=value.byteLength;
+      if(size>4096){await reader.cancel().catch(()=>{});throw Error("BODY_LIMIT");}
+      text+=decoder.decode(value,{stream:true});
+    }
+    return JSON.parse(text+decoder.decode());
+  }finally{reader.releaseLock();}
+}
+async function encryptionResponse(upstream,status,allowNull,expectedRevision){
+  if(upstream?.status!==status){
+    const code=[400,401,403,404,409,413,415,422].includes(upstream?.status)?upstream.status:503;
+    return fail(code,code===409?"ENCRYPTION_CONFLICT":"ENCRYPTION_UNAVAILABLE","无法确认加密配置，请检查权限或刷新后重试");
+  }
+  try{
+    const body=await upstream.json();
+    if(!closedEncryptionObject(body,["data"]))throw Error();
+    if(allowNull&&body.data===null)return responseJson({data:null});
+    const config=parseConfig(body.data);
+    if(expectedRevision!==undefined&&config.revision!==expectedRevision)throw Error();
+    return responseJson({data:config},status);
+  }catch{return fail(502,"CORE_INVALID_RESPONSE","加密配置响应异常，请刷新后检查");}
+}
 export async function accountFetch(req, env) {
   const url = new URL(req.url);
   const path = url.pathname;
@@ -278,6 +312,12 @@ export async function accountFetch(req, env) {
     headers.set("x-content-type-options", "nosniff");
     headers.set("content-security-policy",
       "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data: https://auth-staging.aisr.online https://auth.aisr.online https://core-staging.aisr.online https://core.aisr.online; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
+    // Only the dedicated same-origin KDF Worker may compile local WASM.
+    if (path === "/crypto/argon2-worker.mjs") {
+      headers.set("content-security-policy","default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'none'; worker-src 'none'; object-src 'none'");
+      headers.set("cache-control","no-store");
+    }
+    if (path === "/crypto/browser.mjs") headers.set("cache-control","no-store");
     return new Response(asset.body, { status: asset.status, statusText: asset.statusText, headers });
   }
   if (req.method !== "GET" && req.method !== "POST") return fail(405, "METHOD_NOT_ALLOWED", "不支持此请求方式");
@@ -295,7 +335,7 @@ export async function accountFetch(req, env) {
       "/api/account/login-email/change","/api/account/spaces/create",
       "/api/account/spaces/invite-preview","/api/account/spaces/join"].includes(path)
     && path !== "/api/account/authorizations" && !ACCOUNT_AUTHORIZATION.test(path)
-    && !ACCOUNT_SPACE_DETAIL.test(path) && !ACCOUNT_EXTERNAL.test(path) && !ACCOUNT_MODEL_ACCESS.test(path)
+    && !ACCOUNT_SPACE_DETAIL.test(path) && !ACCOUNT_SPACE_ENCRYPTION.test(path) && !ACCOUNT_EXTERNAL.test(path) && !ACCOUNT_MODEL_ACCESS.test(path)
     && !ACCOUNT_SPACE_SETTINGS.test(path) && !ACCOUNT_SPACE_MEMBER.test(path)
     && !ACCOUNT_SPACE_INVITES.test(path) && !ACCOUNT_SPACE_AVATAR.test(path)
     && path !== "/api/oauth/confirm" && path !== "/api/oauth/deny") return fail(404, "NOT_FOUND", "接口不存在");
@@ -304,7 +344,8 @@ export async function accountFetch(req, env) {
   const spaceMember = ACCOUNT_SPACE_MEMBER.exec(path);
   const spaceInvites = ACCOUNT_SPACE_INVITES.exec(path);
   const spaceAvatar = ACCOUNT_SPACE_AVATAR.exec(path);
-  const mutation = Boolean(spaceSettings || spaceMember || spaceInvites?.[2] || spaceInvites?.[4] || spaceAvatar || memberModelAccess?.[3]) || ["/api/account/profile","/api/account/profile/avatar",
+  const spaceEncryption = ACCOUNT_SPACE_ENCRYPTION.exec(path);
+  const mutation = Boolean(spaceEncryption?.[2] || spaceSettings || spaceMember || spaceInvites?.[2] || spaceInvites?.[4] || spaceAvatar || memberModelAccess?.[3]) || ["/api/account/profile","/api/account/profile/avatar",
     "/api/account/login-email/change","/api/account/spaces/create",
     "/api/account/spaces/invite-preview","/api/account/spaces/join"].includes(path);
   if ((path === "/api/oauth/confirm" || path === "/api/oauth/deny"
@@ -421,6 +462,11 @@ export async function accountFetch(req, env) {
     const invites=rows.map(item=>projectInvite(item));
     if(invites.some(item=>!item))return fail(502,"CORE_INVALID_RESPONSE","邀请列表响应异常");
     return responseJson({data:invites});
+  }
+  if(spaceEncryption&&!spaceEncryption[2]){
+    if(url.search)return fail(400,"INVALID_REQUEST","加密配置不接受额外参数");
+    const upstream=await boundedUpstream(env,"CORE","/api/v1/spaces/"+encodedPath(spaceEncryption[1])+"/encryption",linked.token);
+    return encryptionResponse(upstream,200,true);
   }
   const spaceDetail = ACCOUNT_SPACE_DETAIL.exec(path);
   if (spaceDetail) {
@@ -637,6 +683,28 @@ export async function accountFetch(req, env) {
   // Identity/Core retain the final authorization decision; Account has no admin bypass.
   if (!await validCsrf(req, env, linked.user.id)) {
     return fail(403, "INVALID_CSRF", "账户安全验证已失效，请刷新页面后重试");
+  }
+  if(spaceEncryption){
+    if(url.search)return fail(400,"INVALID_REQUEST","加密配置不接受额外参数");
+    const mode=spaceEncryption[2],spaceId=spaceEncryption[1];
+    let payload;
+    try{
+      const input=await readEncryptionBody(req);
+      const fields=mode==="initialize"?["intent","confirmSpaceId","envelope"]:["intent","confirmSpaceId","expectedRevision","envelope"];
+      if(!closedEncryptionObject(input,fields)||input.confirmSpaceId!==spaceId||input.intent!==mode+"-space-encryption")throw Error();
+      if(!closedEncryptionObject(input.envelope,["keyVersion","kdf","wrappedDek"]))throw Error();
+      const {revision:_revision,...envelope}=parseConfig({...input.envelope,revision:1});
+      if(mode==="rewrap"){
+        if(!Number.isInteger(input.expectedRevision)||input.expectedRevision<1||input.expectedRevision>=0xffffffff)throw Error();
+        payload={expectedRevision:input.expectedRevision,envelope};
+      }else payload=envelope;
+    }catch(error){return fail(error?.message==="BODY_LIMIT"?413:422,"INVALID_ENCRYPTION_ENVELOPE","仅接受有效密钥封套和确认信息");}
+    let upstream;
+    try{upstream=await service(env,"CORE","/api/v1/spaces/"+encodedPath(spaceId)+"/encryption",{
+      method:mode==="initialize"?"POST":"PATCH",
+      headers:{authorization:"Bearer "+linked.token,"content-type":JSON_TYPE},body:JSON.stringify(payload),
+    });}catch{return fail(503,"CORE_UNAVAILABLE","加密配置保存结果暂无法确认，请刷新后检查");}
+    return encryptionResponse(upstream,mode==="initialize"?201:200,false,mode==="initialize"?1:payload.expectedRevision+1);
   }
   if(spaceAvatar){
     if(url.search)return fail(400,"INVALID_REQUEST","上传头像不接受额外参数");
