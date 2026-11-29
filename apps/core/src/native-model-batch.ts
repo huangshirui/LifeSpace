@@ -232,6 +232,12 @@ export async function executeNativeModelBatch(env: Bindings, principal: Principa
     if (!item.error && item.decisions.length) execution = item.decisions[0]!.principal;
   }
   if (items.every(item => item.error)) throw items[0]!.error!;
+  // An OAuth Batch must not convert a once-only leaf or ancestor into a
+  // multi-record request, even with independent/nonatomic results.
+  if (principal.purpose === "oauth_agent_execution" && items.length > 1
+    && items.some(item => item.decisions.some(decision => decision.authority.singleUseDelegationIds.length))) {
+    throw new ApiError("DELEGATION_INVALID", "Multi-item OAuth Batch requires repeatable Delegation authority", 403);
+  }
   if (items.some((item) => !item.error && item.decisions.some((decision) => !samePrincipal(execution, decision.principal)))) {
     throw new ApiError("DELEGATION_INVALID", "Batch must use one Execution Principal", 403);
   }

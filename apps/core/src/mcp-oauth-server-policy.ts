@@ -1,4 +1,5 @@
 import { ApiError } from "./http";
+import { isOAuthBatchPath, type OAuthBatchSelection } from "./mcp-batch-operation";
 import { isSemanticRelationOperation, semanticRelationOperationAccess, type SemanticRelationOperation } from "./semantic-relation-definition";
 
 // Core owns the current MCP Server selection. OAuth Scope, current Agent
@@ -116,7 +117,7 @@ export function oauthRelationOperation(method:string,path:string):SemanticRelati
 }
 
 export async function currentMcpOAuthQueryPolicy(
-  db: D1Database, resource: string, method: string, path: string,
+  db: D1Database, resource: string, method: string, path: string, batch?: OAuthBatchSelection,
 ): Promise<McpOAuthQueryPolicy> {
   const serverId = oauthMcpServerId(resource);
   if (!serverId) throw forbidden();
@@ -132,6 +133,10 @@ export async function currentMcpOAuthQueryPolicy(
   };
   const modelOperations = Object.fromEntries(parsed.models.map(m => [m.modelKey, m.operations]));
   const personOperations = parsed.resources?.find(r => r.resourceKey === "person_directory")?.operations ?? [];
+  if (isOAuthBatchPath(method, path)) {
+    if (!batch || !modelOperations[batch.modelKey]?.includes(batch.operation)) throw forbidden();
+    return {serverId,queryModelKeys,toolModelKeys,modelOperations,personOperations};
+  }
   const selected = new Set(queryModelKeys);
   const gettable = new Set(toolModelKeys);
 

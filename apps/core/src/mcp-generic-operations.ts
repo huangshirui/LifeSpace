@@ -20,12 +20,13 @@ import { getOrCreateActiveModelContract } from "./model-contract-service";
 import { authorityD1Observer, measurePerformancePhase } from "./performance-timing";
 import type { Bindings, Principal, Variables } from "./env";
 import { ApiError, success } from "./http";
+import { batchBaseOperation, oauthBatchSelection, projectNativeBatchInput, type BatchProjectionOperation } from "./mcp-batch-operation";
 
 type AppEnv={Bindings:Bindings;Variables:Variables};
 type ContextApp=Context<AppEnv>;
 type Access="read"|"write";
 type Kind="native"|"external"|"person"|"action";
-type Operation="query"|"get"|"create"|"update"|"delete"|"file_read"|"file_upload"|SemanticRelationOperation|`action:${string}`;
+type Operation="query"|"get"|"create"|"update"|"delete"|"file_read"|"file_upload"|SemanticRelationOperation|BatchProjectionOperation|`action:${string}`;
 type Contract={ contractId?:string; modelKey:string; display:string; operation:Operation;
   operationRef:string; inputSchema:Record<string,unknown>; title:string; description:string;
   requiredScopes:string[]; };
@@ -131,19 +132,20 @@ function personData(op:Operation):JsonSchema {
   return {type:"object",additionalProperties:false};
 }
 type ProjectionFilter={modelKey:string;operation?:string};
-type ProjectionOptions={filter?:ProjectionFilter;eligibility:boolean;configuration:boolean};
+type ProjectionOptions={filter?:ProjectionFilter;eligibility:boolean;configuration:boolean;includeBatch:boolean};
 function projectionOptions(c:ContextApp):ProjectionOptions{
   const params=new URL(c.req.url).searchParams;
-  const modelKey=params.get("modelKey"),operation=params.get("operation"),mode=params.get("mode");
-  if([...params.keys()].some(key=>key!=="modelKey"&&key!=="operation"&&key!=="mode")
+  const modelKey=params.get("modelKey"),operation=params.get("operation"),mode=params.get("mode"),includeBatch=params.get("includeBatch");
+  if([...params.keys()].some(key=>key!=="modelKey"&&key!=="operation"&&key!=="mode"&&key!=="includeBatch")
     ||params.getAll("modelKey").length>1||params.getAll("operation").length>1||params.getAll("mode").length>1
+    ||params.getAll("includeBatch").length>1||(includeBatch!==null&&includeBatch!=="true")
     ||(mode!==null&&mode!=="delegation_request"&&mode!=="configuration")
     ||(modelKey!==null&&!MODEL.test(modelKey))
-    ||(operation!==null&&(!modelKey||!/^(query|get|create|update|delete|file_read|file_upload|relation_create|relation_get|relation_query|relation_delete|action:[a-z][a-z0-9_-]{0,62})$/u.test(operation))))
+    ||(operation!==null&&(!modelKey||!/^(query|get|create|update|delete|batch_create|batch_update|batch_delete|file_read|file_upload|relation_create|relation_get|relation_query|relation_delete|action:[a-z][a-z0-9_-]{0,62})$/u.test(operation))))
     throw new ApiError("INVALID_REQUEST","Invalid operation projection filter",400);
-  return {eligibility:mode==="delegation_request",configuration:mode==="configuration",...(modelKey?{filter:{modelKey,...(operation===null?{}:{operation})}}:{})};
+  return {eligibility:mode==="delegation_request",configuration:mode==="configuration",includeBatch:includeBatch==="true",...(modelKey?{filter:{modelKey,...(operation===null?{}:{operation})}}:{})};
 }
-async function manifest(c:ContextApp,targetRef?:string,filter?:ProjectionFilter,eligibility=false,configuration=false):Promise<Entry[]>{
+async function manifest(c:ContextApp,targetRef?:string,filter?:ProjectionFilter,eligibility=false,configuration=false,includeBatch=false):Promise<Entry[]>{
   const principal=c.get("principal"),execution=principal.oauthExecution;
   const spaceId=c.req.param("spaceId");
   if(!spaceId)throw denied();
@@ -161,6 +163,9 @@ async function manifest(c:ContextApp,targetRef?:string,filter?:ProjectionFilter,
   if(trusted&&eligibility)throw denied();
   if(configuration&&(!trusted||selector!==undefined||targetRef))throw denied();
   const metadataOnly=eligibility||configuration;
+  // Opt-in keeps older protocol consumers on their unchanged catalog. The
+  // opaque ref and an exact batch filter are explicit opt-ins as well.
+  const allowBatch=!trusted&&!metadataOnly&&(includeBatch||Boolean(targetRef)||Boolean(batchBaseOperation(filter?.operation??"")));
   // Identity authenticates Agent×Application. MCP Resource narrows operation
   // exposure; it is not a Space enrollment or an independent Data Grant.
   if(trusted){
@@ -205,6 +210,7 @@ async function manifest(c:ContextApp,targetRef?:string,filter?:ProjectionFilter,
     for(const op of operations){
       if(validCrud(op)){
         if(await matches(external?"external":"native",key,op))configured.push(op);
+        if(allowBatch&&!external&&["create","update","delete"].includes(op)&&await matches("native",key,"batch_"+op))configured.push("batch_"+op);
       }else if(op==="file_read"&&(
         external?await matches("external",key,op):nativeFileReadFields(model.definition).length&&await matches("native",key,op)
       ))configured.push(op);
@@ -222,7 +228,7 @@ async function manifest(c:ContextApp,targetRef?:string,filter?:ProjectionFilter,
     const needed=new Set<Access>();
     for(const op of configured){
       if(op==="query"||op==="get"||op==="file_read")needed.add("read");
-      else if(validCrud(op)||op==="file_upload")needed.add("write");
+      else if(validCrud(op)||op==="file_upload"||batchBaseOperation(op))needed.add("write");
       else{
         const action=semantic?.actions.find(a=>a.key===op.slice(7));
         if(action?.access==="read"||action?.access==="write")needed.add(action.access);
@@ -267,7 +273,7 @@ async function manifest(c:ContextApp,targetRef?:string,filter?:ProjectionFilter,
     return contractCache;
   };
   const push=async(kind:Kind,modelKey:string,display:string,operation:Operation,data?:JsonSchema,actionKey?:string,access:Access=["query","get","file_read"].includes(operation)?"read":"write")=>{
-    if(out.length>=MAX_OPERATIONS)throw new ApiError("OPERATION_LIMIT","Too many configured MCP operations",413);
+    if(out.length>=(allowBatch?MAX_OPERATIONS+96:MAX_OPERATIONS))throw new ApiError("OPERATION_LIMIT","Too many configured MCP operations",413);
     const opRef=await operationRef(kind,modelKey,operation);
     if(targetRef&&opRef!==targetRef)return;
     const dataSchema=metadataOnly?{}:operationSchema(spaceId,operation,data);
@@ -276,7 +282,9 @@ async function manifest(c:ContextApp,targetRef?:string,filter?:ProjectionFilter,
       dto:{modelKey,display,operation,operationRef:opRef,
         inputSchema:dataSchema,title:toolOp+" "+display,
         requiredScopes:access==="read"?["resources:read"]:["resources:read","resources:write"],
-        description:operation==="file_read"
+        description:batchBaseOperation(operation)
+          ?"Execute 1-20 records of this exact model and operation using native Batch. Default atomicConsistency=true; false returns independent item outcomes. Multi-item represented execution requires repeatable approval of the matching single operation. No selector overrides or semantic relations."
+          :operation==="file_read"
           ?"Resolve the selected record-linked file using current Core authority. Native files return a short-lived signed URL; Provider files return a freshly retrieved HTTPS reference, with expiry only if the Provider supplies it. Fetch directly; keep the URL confidential. When encryption metadata is returned, bytes are opaque ciphertext requiring client-side decryption. Do not persist it as File identity."
           :operation==="file_upload"
           ?"Begin or complete a file upload supported by the current model field. Begin returns a temporary signed PUT URL and required headers; transfer bytes directly, then complete with uploadId. If the selected field requires encryption, explicitly acknowledge the protocol on begin and encrypt locally before PUT; never upload plaintext to such a session. Keep the URL secret. Core returns its authoritative completion result; any separate record attachment requires its own permission. Multi-step uploads require timed or until-revoked Delegation, not once-only."
@@ -324,6 +332,12 @@ async function manifest(c:ContextApp,targetRef?:string,filter?:ProjectionFilter,
         const fieldKeys=nativeFileUploadFields(model.definition);
         if(write&&fieldKeys.length)await push("native",key,names(semantic.display.singular),op,
           fileUploadInputSchema(fieldKeys,false,nativeEncryptedFileFields(model.definition,true)));
+      }else if(batchBaseOperation(op)){
+        if(!write)continue;
+        const contract=await currentContract();
+        if(!contract.manifest.models.some(m=>m.key===key&&m.version===model.version&&m.schemaHash===model.schemaHash))continue;
+        const schema=projectNativeBatchInput(contract,key,batchBaseOperation(op)!);
+        if(schema)await push("native",key,names(semantic.display.singular),op as BatchProjectionOperation,schema);
       }else if(["query","get","create","update","delete"].includes(op)){
         if(!(op==="query"||op==="get"?read:write))continue;
         if(metadataOnly){await push("native",key,names(semantic.display.singular),op as Operation);continue;}
@@ -431,7 +445,12 @@ function targetRequest(c:ContextApp,item:Entry,args:Record<string,unknown>) {
     }
   }else{
     const modelBase=base+"/models/"+encodeURIComponent(item.target)+"/records";
-    if(op==="query"){method="POST";path=modelBase+"/query";body=data;}
+    if(batchBaseOperation(op)){
+      const selection=oauthBatchSelection(data);
+      if(item.kind!=="native"||selection.modelKey!==item.target||selection.operation!==batchBaseOperation(op))throw denied();
+      method="POST";path=base+"/models/batch";body=data;
+    }
+    else if(op==="query"){method="POST";path=modelBase+"/query";body=data;}
     else if(op==="get"){path=modelBase+"/"+encodeURIComponent(refId as string);}
     else if(op==="file_upload"){
       const input=data as Record<string,unknown>;
@@ -491,7 +510,7 @@ export function registerMcpGenericOperationRoutes(app:Hono<AppEnv>):void {
       return c.json(success({operations:await relationContractPreview(c,options.filter)}),200,{"cache-control":"no-store"});
     }
     const all=await measurePerformancePhase(c,"operation.discovery",
-      ()=>manifest(c,undefined,options.filter,options.eligibility,options.configuration));
+      ()=>manifest(c,undefined,options.filter,options.eligibility,options.configuration,options.includeBatch));
     if(options.configuration){
       return c.json(success({configuredOperations:all.map(({dto})=>({
         modelKey:dto.modelKey,operation:dto.operation,requiredScopes:dto.requiredScopes,
