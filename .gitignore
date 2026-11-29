@@ -11,3 +11,6 @@ coverage/
 .DS_Store
 *.log
 .migration/*
+
+# Account reproducible client-only crypto bundles
+/apps/account/public/crypto/

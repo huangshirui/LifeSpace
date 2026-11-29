@@ -11,6 +11,9 @@ importers:
       '@actions/core':
         specifier: 3.0.1
         version: 3.0.1
+      esbuild:
+        specifier: 0.28.2
+        version: 0.28.2
       hash-wasm:
         specifier: 4.12.0
         version: 4.12.0

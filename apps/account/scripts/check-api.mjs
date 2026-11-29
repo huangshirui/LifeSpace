@@ -6,7 +6,7 @@ const expect = ["/api/account/authorizations",
   "/api/account/profile", "/api/account/profile/avatar", "/api/account/spaces",
   "/api/account/spaces/create", "/api/account/spaces/invite-preview", "/api/account/spaces/join",
   "/api/account/spaces/{spaceId}", "/api/account/spaces/{spaceId}/members", "/api/account/spaces/{spaceId}/external-connections", "/api/session", "/api/oauth/request", "/api/oauth/choices", "/api/oauth/capabilities", "/api/oauth/confirm"];
-if (api.openapi !== "3.1.0" || api.info.version !== "0.8.0") throw new Error("Account BFF contract mismatch");
+if (api.openapi !== "3.1.0" || api.info.version !== "0.9.0") throw new Error("Account BFF contract mismatch");
 for (const path of expect) if (!api.paths[path]) throw new Error("Missing Account route " + path);
 const ceilingPath="/api/account/spaces/{spaceId}/members/{userId}/model-access";
 const ceiling=api.paths[ceilingPath+"/{modelKey}"]?.post;
@@ -72,3 +72,10 @@ for(const [suffix,intent] of [["/members/{userId}/role","change-member-role"],["
 if(!api.paths[spacePath+"/invites"]?.get||!api.paths[spacePath+"/avatar"]?.post?.requestBody?.content?.["multipart/form-data"])
   throw Error("Missing invitation list or Space avatar contract");
 console.log("Account Center, OAuth Consent and User Delegation contracts passed");
+
+const encryptionPath="/api/account/spaces/{spaceId}/encryption";
+if(!api.paths[encryptionPath]?.get)throw Error("Missing encryption read contract");
+for(const mode of ["initialize","rewrap"]){
+ const op=api.paths[encryptionPath+"/"+mode]?.post,schema=op?.requestBody?.content?.["application/json"]?.schema;
+ if(schema?.additionalProperties!==false||schema.properties.intent.const!==mode+"-space-encryption"||!op.responses["403"]||!op.responses["409"])throw Error("Missing bounded Space encryption contract");
+}

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "LifeSpace Account Center and OAuth Consent BFF",
-    "version": "0.8.0",
+    "version": "0.9.0",
     "description": "Same-origin Cloudflare Access user BFF for Identity-owned profile and OAuth, Core-owned Space/invite and Delegation; user-bound CSRF mutations. No Account database, cross-service D1 access or privileged admin credential."
   },
   "paths": {
@@ -1935,6 +1935,363 @@
           },
           "503": {
             "description": "Outcome unconfirmed; refresh current state"
+          }
+        }
+      }
+    },
+    "/api/account/spaces/{spaceId}/encryption": {
+      "get": {
+        "summary": "Read current User-authorized wrapped Space key or null",
+        "parameters": [
+          {
+            "name": "spaceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^spc_[a-f0-9]{32}$"
+            }
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Current wrapped Space key configuration only; no-store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "oneOf": [
+                        {
+                          "$ref": "#/components/schemas/SpaceEncryptionConfig"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access session required"
+          },
+          "403": {
+            "description": "Current authority or Origin/CSRF denied"
+          },
+          "404": {
+            "description": "Space unavailable"
+          },
+          "502": {
+            "description": "Invalid upstream response"
+          },
+          "503": {
+            "description": "Authoritative Core unavailable"
+          }
+        }
+      }
+    },
+    "/api/account/spaces/{spaceId}/encryption/initialize": {
+      "post": {
+        "summary": "Owner-only initialize wrapped Space key using current User authority and CSRF; no password",
+        "parameters": [
+          {
+            "name": "spaceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^spc_[a-f0-9]{32}$"
+            }
+          }
+        ],
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "intent",
+                  "confirmSpaceId",
+                  "envelope"
+                ],
+                "properties": {
+                  "intent": {
+                    "const": "initialize-space-encryption"
+                  },
+                  "confirmSpaceId": {
+                    "type": "string",
+                    "pattern": "^spc_[a-f0-9]{32}$"
+                  },
+                  "envelope": {
+                    "$ref": "#/components/schemas/SpaceKeyEnvelope"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Current wrapped Space key configuration only; no-store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SpaceEncryptionConfig"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access session required"
+          },
+          "403": {
+            "description": "Current authority or Origin/CSRF denied"
+          },
+          "404": {
+            "description": "Space unavailable"
+          },
+          "409": {
+            "description": "Already initialized or revision conflict"
+          },
+          "413": {
+            "description": "Envelope request exceeds 4096 bytes"
+          },
+          "422": {
+            "description": "Invalid envelope or confirmation"
+          },
+          "502": {
+            "description": "Invalid upstream response"
+          },
+          "503": {
+            "description": "Authoritative Core unavailable"
+          }
+        }
+      }
+    },
+    "/api/account/spaces/{spaceId}/encryption/rewrap": {
+      "post": {
+        "summary": "Owner-only rewrap wrapped Space key using current User authority and CSRF; no password",
+        "parameters": [
+          {
+            "name": "spaceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^spc_[a-f0-9]{32}$"
+            }
+          }
+        ],
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "intent",
+                  "confirmSpaceId",
+                  "envelope",
+                  "expectedRevision"
+                ],
+                "properties": {
+                  "intent": {
+                    "const": "rewrap-space-encryption"
+                  },
+                  "confirmSpaceId": {
+                    "type": "string",
+                    "pattern": "^spc_[a-f0-9]{32}$"
+                  },
+                  "envelope": {
+                    "$ref": "#/components/schemas/SpaceKeyEnvelope"
+                  },
+                  "expectedRevision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 4294967294
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current wrapped Space key configuration only; no-store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SpaceEncryptionConfig"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access session required"
+          },
+          "403": {
+            "description": "Current authority or Origin/CSRF denied"
+          },
+          "404": {
+            "description": "Space unavailable"
+          },
+          "409": {
+            "description": "Already initialized or revision conflict"
+          },
+          "413": {
+            "description": "Envelope request exceeds 4096 bytes"
+          },
+          "422": {
+            "description": "Invalid envelope or confirmation"
+          },
+          "502": {
+            "description": "Invalid upstream response"
+          },
+          "503": {
+            "description": "Authoritative Core unavailable"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "SpaceEncryptionKdf": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "algorithm",
+          "version",
+          "memoryKiB",
+          "iterations",
+          "parallelism",
+          "salt"
+        ],
+        "properties": {
+          "algorithm": {
+            "const": "argon2id"
+          },
+          "version": {
+            "const": 19
+          },
+          "memoryKiB": {
+            "const": 65536
+          },
+          "iterations": {
+            "const": 3
+          },
+          "parallelism": {
+            "const": 1
+          },
+          "salt": {
+            "type": "string",
+            "minLength": 22,
+            "maxLength": 22,
+            "pattern": "^[A-Za-z0-9_-]{21}[AQgw]$"
+          }
+        }
+      },
+      "SpaceWrappedDek": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "algorithm",
+          "nonce",
+          "ciphertext"
+        ],
+        "properties": {
+          "algorithm": {
+            "const": "A256GCM"
+          },
+          "nonce": {
+            "type": "string",
+            "minLength": 16,
+            "maxLength": 16,
+            "pattern": "^[A-Za-z0-9_-]{16}$"
+          },
+          "ciphertext": {
+            "type": "string",
+            "minLength": 64,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9_-]{64}$"
+          }
+        }
+      },
+      "SpaceKeyEnvelope": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "keyVersion",
+          "kdf",
+          "wrappedDek"
+        ],
+        "properties": {
+          "keyVersion": {
+            "const": 1
+          },
+          "kdf": {
+            "$ref": "#/components/schemas/SpaceEncryptionKdf"
+          },
+          "wrappedDek": {
+            "$ref": "#/components/schemas/SpaceWrappedDek"
+          }
+        }
+      },
+      "SpaceEncryptionConfig": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "keyVersion",
+          "kdf",
+          "wrappedDek",
+          "revision"
+        ],
+        "properties": {
+          "keyVersion": {
+            "const": 1
+          },
+          "kdf": {
+            "$ref": "#/components/schemas/SpaceEncryptionKdf"
+          },
+          "wrappedDek": {
+            "$ref": "#/components/schemas/SpaceWrappedDek"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4294967295
           }
         }
       }

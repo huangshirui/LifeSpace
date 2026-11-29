@@ -510,3 +510,7 @@ Candidate Core Kernel `0.55.0` adds the Space member Model Access Ceiling GET/PU
 ### Standalone Semantic Relation endpoint selectors (development candidate)
 
 The existing standalone relation create/delete/get/query HTTP contract described in `docs/semantic-relations.md` accepts an optional `X-LifeSpace-Target-Delegation-Id` only alongside the current source `X-LifeSpace-Delegation-Id`. This is a protocol-neutral additive selector for the existing relation operation; no change to model definition, immutable single-scope Delegations or ordinary record input contract. Both endpoints are independently authorized; mutations audit both chains in one Change and reads conditionally consume both chains before disclosure. Pair query requires both full endpoint references. This candidate does not expose the selector to OAuth exact-operation execution or Batch; those are separate acceptance gates.
+
+## Account 0.9.0 candidate · Space encryption management
+
+Account adds same-origin GET Space wrapped config and CSRF-protected POST initialize/rewrap with exact confirmation target and envelope-only body, mapping to Core GET/POST/PATCH under existing current user authority. Core alone verifies Owner and revision. No password, raw key, new scope or persistence. Client assets are built locally; not deployed.
