@@ -148,3 +148,7 @@ Pinned hash-wasm 4.12.0 (MIT, Argon2id v19) with exact profile and no fallback, 
 ## 22. Account BFF and reproducible browser assets candidate
 
 Account BFF adds GET encryption and explicit initialize/rewrap POST routes, existing verified Access user/CSRF/Origin/Fetch Metadata gates and Core current Owner check. Strict 4096-byte body, exact intent/Space ID/envelope/revision, no plaintext password or key, no new scopes, no persistence. Core response is strictly projected, no-store. Account 0.9.0 candidate contract reuses Core envelope schemas. Build generates local ESM client and one-shot KDF Worker via pinned esbuild, generated assets ignored, normal build/deploy scripts generate them. Worker response alone gets wasm-unsafe-eval with connect-src none; no unsafe-eval or CDN. UI still pending. No deployment.
+
+## 23. Account Space settings UX candidate
+
+Space settings exposes read status and Owner-only setup/change (no reset/disable). Passwords and confirmation are local inputs, no named form submission; only envelope/intent/Space ID/revision POST after local wrapping and verification. Cancel/pagehide/Space navigation/logout clears inputs, locks SDK and invalidates pending local operation; already submitted mutation may commit and must be reread. No password in URL/storage/logs. UI warns about irreversible loss and same-DEK rewrap limitation. BFF tests cover CSRF/Origin, exact envelope, cap, conflict, nonowner, and worker-only WASM CSP; UI test checks role/status. Actual browser CSP/bundle behavior and full device/production acceptance still pending.
