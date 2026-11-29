@@ -4,7 +4,8 @@ import {nativeFileAad} from "../src/field-encryption";
 describe("candidate Native file encryption container",()=>{
   it("uses fixed overhead and preserves original metadata outside the opaque transfer",()=>{
     expect(nativeFileEncryptionMetadata(10,1)).toEqual({format:"lsf1",keyVersion:1,transferSize:46,transferContentType:"application/octet-stream"});
-    expect(encryptedFileTransferSize(MAX_ENCRYPTED_FILE_BYTES)).toBe(MAX_ENCRYPTED_FILE_BYTES+36);
+    expect(MAX_ENCRYPTED_FILE_BYTES).toBe(100*1024*1024);
+    expect(encryptedFileTransferSize(MAX_ENCRYPTED_FILE_BYTES)).toBe(104857636);
     for(const bad of [0,-1,1.5,MAX_ENCRYPTED_FILE_BYTES+1])expect(()=>encryptedFileTransferSize(bad)).toThrow();
     expect(()=>nativeFileEncryptionMetadata(10,2)).toThrow();
   });

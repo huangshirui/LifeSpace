@@ -1,4 +1,4 @@
-import { FILE_CIPHERTEXT_MIME, MAX_ENCRYPTED_FILE_BYTES, FILE_KEY_VERSION, nativeFileEncryptionMetadata, encryptedFileTransferSize, validateEncryptedFileBytes } from "./native-file-encryption";
+import { FILE_CIPHERTEXT_MIME, NATIVE_MAX_FILE_BYTES, FILE_KEY_VERSION, nativeFileEncryptionMetadata, encryptedFileTransferSize, promoteEncryptedFile } from "./native-file-encryption";
 import { createSpaceKeyVersionReader } from "./encrypted-mutation";
 import { AwsClient } from "aws4fetch";
 import type { Context, Hono } from "hono";
@@ -28,7 +28,7 @@ type Destination = "native" | "external";
 
 const UPLOAD_TTL_SECONDS = 15 * 60;
 const DOWNLOAD_TTL_SECONDS = 5 * 60;
-const NATIVE_MAX_BYTES = 100 * 1024 * 1024;
+const NATIVE_MAX_BYTES = NATIVE_MAX_FILE_BYTES;
 
 export type UploadSessionRow = {
   id: string;
@@ -181,7 +181,7 @@ async function resolveTarget(
     ...(recordId ? { recordId } : {}),
   }, observeAuthorityBatch);
   if (decision.authority.singleUse) throw new ApiError("FILE_UPLOAD_SINGLE_USE_UNSUPPORTED", "Multi-step upload cannot use a single-use Delegation", 422);
-  return { destination: "native", maxBytes: field.encrypted ? MAX_ENCRYPTED_FILE_BYTES : NATIVE_MAX_BYTES, decision, nativeModel: model, encrypted: field.encrypted === true };
+  return { destination: "native", maxBytes: NATIVE_MAX_BYTES, decision, nativeModel: model, encrypted: field.encrypted === true };
 }
 
 async function loadSession(env: Bindings, spaceId: string, uploadId: string): Promise<UploadSessionRow> {
@@ -347,14 +347,12 @@ async function completeSession(context: Context<AppEnv>) {
           ? new Uint8Array(await staged.arrayBuffer())
           : null;
         if (imageBytes) validateRecordIconImage(imageBytes, row.content_type);
-        // Inspect the same verified snapshot that is promoted; do not re-read
-        // a mutable presigned PUT URL. Candidate encrypted cap is 16 MiB.
-        const encryptedBytes = row.encryption_key_version == null ? null : new Uint8Array(await staged.arrayBuffer());
-        if (encryptedBytes && !validateEncryptedFileBytes(encryptedBytes,row.expected_size,row.encryption_key_version!)) {
-          throw new ApiError("UPLOAD_MISMATCH", "Invalid encrypted File container", 409);
-        }
+        // Encrypted bytes remain a stream; only the bounded Icon path buffers.
+        // The same validated snapshot is promoted, never a second R2 GET.
         await measurePerformancePhase(context, "file.promote_put", () =>
-          context.env.ASSETS.put(permanentKey, encryptedBytes ?? imageBytes ?? staged.body, { httpMetadata: { contentType: transferContentType(row) } }));
+          row.encryption_key_version == null
+            ? context.env.ASSETS.put(permanentKey, imageBytes ?? staged.body, { httpMetadata: { contentType: transferContentType(row) } })
+            : promoteEncryptedFile(context.env.ASSETS, permanentKey, staged.body, row.expected_size, row.encryption_key_version));
         const promoted = await measurePerformancePhase(context, "file.promote_head", () =>
           context.env.ASSETS.head(permanentKey));
         if (!promoted || promoted.size !== transferSize(row) || promoted.httpMetadata?.contentType?.toLowerCase() !== transferContentType(row)) {
