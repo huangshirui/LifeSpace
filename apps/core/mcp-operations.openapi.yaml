@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: LifeSpace Core Generic Operations (Candidate)
-  version: 0.7.0
+  version: 0.8.0
   description: |
     Protocol-neutral, authenticated operation projection for the current OAuth
     MCP Agent execution context or opaque Agent credential with configured MCP
@@ -32,6 +32,12 @@ paths:
         allows a standards-compliant OAuth client to request explicit step-up
         authorization without receiving execution authority or an implied
         User Delegation. The result is a preview, never an authority lease.
+        OAuth consumers may opt into Native homogeneous Batch descriptors with
+        includeBatch=true or an exact batch_create/batch_update/batch_delete filter.
+        Batch is a projection of the corresponding configured ordinary operation;
+        it does not introduce a new approval, model grant, or mutation engine.
+        Represented preview uses the exact matching ordinary approval selector.
+        A once-only selector can never authorize more than one item.
         Optional exact modelKey and operation filters narrow this current projection
         before authority/schema hydration. operation requires modelKey; no match
         returns an empty operations array, including hidden or revoked operations.
@@ -64,7 +70,12 @@ paths:
           in: query
           required: false
           description: Requires modelKey; exact operation, not an authority claim.
-          schema: { type: string, pattern: '^(query|get|create|update|delete|file_read|file_upload|relation_create|relation_get|relation_query|relation_delete|action:[a-z][a-z0-9_-]{0,62})$' }
+          schema: { type: string, pattern: '^(query|get|create|update|delete|batch_create|batch_update|batch_delete|file_read|file_upload|relation_create|relation_get|relation_query|relation_delete|action:[a-z][a-z0-9_-]{0,62})$' }
+        - name: includeBatch
+          in: query
+          required: false
+          description: Opt into OAuth Batch descriptors; absent preserves the older catalog.
+          schema: { type: string, enum: ['true'] }
         - name: mode
           in: query
           required: false
@@ -91,7 +102,7 @@ paths:
                         properties:
                           operations:
                             type: array
-                            maxItems: 128
+                            maxItems: 224
                             items: { $ref: '#/components/schemas/OperationDescriptor' }
                       - type: object
                         required: [eligibleOperations]
@@ -177,6 +188,34 @@ paths:
         '404': { description: Unknown, stale, cross-Space or unauthorized operation selector }
         '409': { description: Record version or state conflict }
         '503': { description: Current authorization/Provider dependency unavailable }
+  /api/v1/spaces/{spaceId}/models/batch:
+    post:
+      operationId: executeOAuthNativeBatch
+      security:
+        - oauthAgentExecution: []
+      description: |
+        Existing canonical Native Batch runtime; OAuth execution requires both scopes,
+        one selected Space, one model and one configured create/update/delete operation.
+        All 1-20 items must match that exact operation. Represented execution requires
+        the matching signed request-wide Delegation header; body selectors, semantic
+        relations, mixed models and External models are forbidden. Multi-item requests
+        cannot exercise once-only authority. Use the current projected inputSchema;
+        default atomicConsistency=true, false returns independent item outcomes.
+      parameters:
+        - $ref: '#/components/parameters/spaceId'
+        - $ref: '#/components/parameters/trustedDelegationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, description: Current canonical homogeneous Batch input from the OperationDescriptor }
+      responses:
+        '200': { description: Existing ChangeSet or independent per-item Batch result }
+        '400': { description: Invalid or mixed batch input }
+        '401': { description: Invalid or expired authentication }
+        '403': { description: Current exact authority or scope is insufficient }
+        '404': { description: Exact approval or model unavailable }
+        '409': { description: Record version conflict }
   /api/v1/spaces/{spaceId}/models/{modelKey}/records/{recordId}/file-downloads:
     post:
       operationId: downloadRecordFileForMcp
@@ -375,7 +414,7 @@ components:
         display: { type: string, minLength: 1 }
         operation:
           type: string
-          pattern: '^(query|get|create|update|delete|file_read|file_upload|relation_create|relation_get|relation_query|relation_delete|action:[a-z][a-z0-9_-]{0,62})$'
+          pattern: '^(query|get|create|update|delete|batch_create|batch_update|batch_delete|file_read|file_upload|relation_create|relation_get|relation_query|relation_delete|action:[a-z][a-z0-9_-]{0,62})$'
         operationRef: { type: string, pattern: '^op_[a-f0-9]{64}$' }
         requiredScopes:
           type: array

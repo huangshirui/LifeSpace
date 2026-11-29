@@ -3,6 +3,7 @@ import { nativeFileReadFields, nativeFileUploadFields, externalFileUploadFields,
 import type { Bindings, Principal, Variables } from "./env";
 import { ApiError, success } from "./http";
 import { oauthMcpServerId, oauthRelationOperation } from "./mcp-oauth-server-policy";
+import { batchBaseOperation, isOAuthBatchPath, type OAuthBatchSelection } from "./mcp-batch-operation";
 import { isSemanticRelationOperation, semanticRelationOperationAccess, SEMANTIC_RELATION_OPERATIONS, type SemanticRelationOperation } from "./semantic-relation-definition";
 import { getRuntimeModel } from "./model-registry";
 import { getExternalModel } from "./external-model";
@@ -324,19 +325,27 @@ async function approvedOperation(env:Bindings,principal:Principal,providedId:str
 
 export async function requireOAuthMcpDelegatedOperation(
   env: Bindings, principal: Principal, method: string, path: string, providedId: string,
-  targetDelegationId?:string, query?:URLSearchParams,
+  targetDelegationId?:string, query?:URLSearchParams, batch?:OAuthBatchSelection,
 ): Promise<void|NonNullable<NonNullable<Principal["oauthExecution"]>["relationEndpoints"]>> {
   const x=principal.oauthExecution;
   if(!x || providedId!==x.delegationId)throw fail();
   const {loaded,selected,ordinal}=await approvedOperation(env,principal,providedId);
   const op=selected.operation;
+  if (isOAuthBatchPath(method,path)) {
+    if (path!=="/api/v1/spaces/"+x.spaceId+"/models/batch" || targetDelegationId || !batch
+      || batch.modelKey!==selected.modelKey || batch.operation!==op || selected.modelKey===PERSON_MODEL
+      || (batch.count>1 && loaded.items[ordinal]?.max_uses===1)) throw fail();
+    await liveConsent(env,loaded.row,loaded.binding,ordinal);
+    return;
+  }
   // A non-consuming exact approved-operation preview is not business execution.
   // The discovery handler rechecks the current chain and actual scopes for both
   // ordinary and relation operations. A target selector is never accepted here.
   if(method==="GET"&&path==="/api/v1/spaces/"+x.spaceId+"/_discovery/operations"){
     if(targetDelegationId||!query||[...query.keys()].length!==2
       ||query.getAll("modelKey").length!==1||query.getAll("operation").length!==1
-      ||query.get("modelKey")!==selected.modelKey||query.get("operation")!==op)throw fail();
+      ||query.get("modelKey")!==selected.modelKey
+      ||(query.get("operation")!==op && (batchBaseOperation(query.get("operation")??"")!==op || selected.modelKey===PERSON_MODEL)))throw fail();
     await liveConsent(env,loaded.row,loaded.binding,ordinal);
     return;
   }

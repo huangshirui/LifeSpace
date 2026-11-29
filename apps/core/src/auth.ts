@@ -7,6 +7,8 @@ import { measurePerformancePhase } from "./performance-timing";
 import { currentMcpOAuthQueryPolicy, oauthMcpServerId, oauthRelationOperation } from "./mcp-oauth-server-policy";
 import { semanticRelationOperationAccess } from "./semantic-relation-definition";
 import { requireOAuthMcpDelegatedOperation } from "./oauth-delegation-routes";
+import { isOAuthBatchPath, oauthBatchSelection } from "./mcp-batch-operation";
+import { getRuntimeModel } from "./model-registry";
 
 type AppEnv = { Bindings: Bindings; Variables: Variables };
 const MAX_ACCESS_TOKEN_TTL_SECONDS = 3600;
@@ -44,6 +46,7 @@ export function oauthExecutionRouteAllowed(method: string, path: string, spaceId
       || (method === "PATCH" || method === "DELETE") && !path.endsWith("/records");
   }
   if (method === "POST") {
+    if (path === "/api/v1/spaces/" + escaped + "/models/batch") return write;
     if (write && new RegExp("^/api/v1/spaces/" + escaped + "/models/[a-z][a-z0-9_]{1,62}/file-uploads(?:/upl_[a-f0-9]{32}/complete)?$", "u").test(path)) return true;
     if (new RegExp("^/api/v1/spaces/" + escaped + "/models/[a-z][a-z0-9_]{1,62}/records/rec_[A-Za-z0-9_-]+/file-downloads$", "u").test(path)) return true;
     if (path === "/api/v1/spaces/" + escaped + "/_discovery/models/batch") return true;
@@ -384,6 +387,9 @@ export function authenticate(): MiddlewareHandler<AppEnv> {
         await next();
         return;
       }
+      const batch = isOAuthBatchPath(context.req.method, context.req.path)
+        ? oauthBatchSelection(await context.req.json<unknown>().catch(() => null)) : undefined;
+      if (batch && !principal.scopes.includes("resources:read")) throw new ApiError("FORBIDDEN", "OAuth Batch requires read and write scopes", 403);
       let relationEndpoints:NonNullable<Principal["oauthExecution"]>["relationEndpoints"];
       const targetSelector=context.req.header("x-lifespace-target-delegation-id");
       if (principal.actor) {
@@ -393,7 +399,7 @@ export function authenticate(): MiddlewareHandler<AppEnv> {
         const selection=await measurePerformancePhase(context, "security.oauth_delegation_operation",
           () => requireOAuthMcpDelegatedOperation(
             context.env, principal, context.req.method, context.req.path, delegated,targetSelector,
-            new URL(context.req.url).searchParams,
+            new URL(context.req.url).searchParams, batch,
           ));
         if(selection)relationEndpoints=selection;
       } else if (context.req.header("x-lifespace-delegation-id") || targetSelector!==undefined
@@ -402,8 +408,12 @@ export function authenticate(): MiddlewareHandler<AppEnv> {
       }
       const policy = await measurePerformancePhase(context, "security.oauth_server_policy",
         () => currentMcpOAuthQueryPolicy(
-          context.env.DB, execution.resource, context.req.method, context.req.path,
+          context.env.DB, execution.resource, context.req.method, context.req.path, batch,
         ));
+      if (batch) {
+        const model = await getRuntimeModel(context.env, batch.modelKey);
+        if (!model || model.definition.origin === "external") throw new ApiError("FORBIDDEN", "OAuth Batch is limited to eligible Native model operations", 403);
+      }
       principal = { ...principal, oauthExecution: {
         ...execution, serverId: policy.serverId, queryModelKeys: policy.queryModelKeys,
         toolModelKeys: policy.toolModelKeys, modelOperations: policy.modelOperations,
