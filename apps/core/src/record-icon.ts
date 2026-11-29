@@ -71,6 +71,7 @@ export async function validateIconFile(
   const row = await env.DB.prepare(`SELECT f.id FROM files f
     JOIN file_upload_sessions s ON s.file_id=f.id
     WHERE f.id=? AND f.space_id=? AND f.status='ready'
+      AND f.encryption_key_version IS NULL
       AND f.content_type IN ('image/png','image/jpeg','image/webp')
       AND f.size_bytes<=? AND s.space_id=? AND s.model_key=?
       AND s.field_key=? AND s.destination='native' AND s.status='completed'

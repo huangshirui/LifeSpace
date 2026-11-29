@@ -85,3 +85,8 @@ Schema 80 also adds a separate transaction-time Recurrence generation guard for 
 ## 0085 Space encryption configuration (development candidate)
 
 Additive, empty tables for the wrapped Space DEK and metadata-only revision audit (#663). No business data migration, record or File mutation, public route, or model declaration activation. Apply before any future consuming Worker. Do not roll back by deleting key envelopes; once encrypted data exists, an older Worker must not be used to read/write it. Staging acceptance required.
+
+
+## 0086 Native File encryption (development candidate)
+
+Add nullable immutable encryption key version to files and upload sessions. NULL is existing plaintext. Original metadata stays in existing columns; transfer MIME and size are derived from the candidate binary format. No file backfill or External change. Apply only with complete reviewed release.

@@ -83,6 +83,7 @@ export type FileProjection = {
   fieldKey: string;
   fileId: string;
   ordinal: number;
+  encrypted?: boolean;
 };
 
 export type PreparedCreateMutation = {
@@ -607,7 +608,7 @@ export function collectFileProjections(
     const value = data[fieldKey];
     if (value === undefined || value === null || (field.type !== "file" && field.type !== "file_list")) continue;
     const ids = field.type === "file_list" ? value as string[] : [value as string];
-    ids.forEach((fileId, ordinal) => files.push({ fieldKey, fileId, ordinal }));
+    ids.forEach((fileId, ordinal) => files.push({ fieldKey, fileId, ordinal, ...(field.encrypted ? { encrypted: true } : {}) }));
   }
   return files;
 }
@@ -619,13 +620,13 @@ export async function validateFileProjectionGroups(
 ): Promise<(ApiError | null)[]> {
   const ids = [...new Set(groups.flatMap((group) => group.map((entry) => entry.fileId)))];
   if (!ids.length) return groups.map(() => null);
-  const found = new Set<string>();
-  const statements = chunkD1Values(ids, 1).map((chunk) => env.DB.prepare(`SELECT id FROM files
+  const found = new Map<string, number | null>();
+  const statements = chunkD1Values(ids, 1).map((chunk) => env.DB.prepare(`SELECT id,encryption_key_version FROM files
     WHERE space_id=? AND status='ready' AND id IN (${chunk.map(() => "?").join(",")})`).bind(spaceId, ...chunk));
-  const results = await env.DB.batch<{ id: string }>(statements);
-  for (const result of results) for (const row of result.results ?? []) found.add(row.id);
-  return groups.map((group) => group.some((entry) => !found.has(entry.fileId))
-    ? new ApiError("INVALID_FILE_REFERENCE", "Every File reference must be a ready File in the same Space", 400)
+  const results = await env.DB.batch<{ id: string; encryption_key_version: number | null }>(statements);
+  for (const result of results) for (const row of result.results ?? []) found.set(row.id,row.encryption_key_version ?? null);
+  return groups.map((group) => group.some((entry) => !found.has(entry.fileId) || (entry.encrypted ? found.get(entry.fileId) !== 1 : found.get(entry.fileId) !== null))
+    ? new ApiError("INVALID_FILE_REFERENCE", "Every File reference must be a ready File in the same Space and match field encryption", 400)
     : null);
 }
 

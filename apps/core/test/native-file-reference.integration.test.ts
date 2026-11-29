@@ -50,3 +50,22 @@ describe("Native File reference integrity", () => {
   });
 
 });
+
+
+describe("candidate encrypted File reference modes",()=>{
+  it("rejects cross-mode attachments and immutable key version changes",async()=>{
+    const db=(env as unknown as TestEnv).DB, now=new Date().toISOString();
+    const space="spc_"+crypto.randomUUID().replaceAll("-","");
+    const plain="fil_"+crypto.randomUUID().replaceAll("-",""), encrypted="fil_"+crypto.randomUUID().replaceAll("-","");
+    await db.prepare("INSERT INTO spaces(id,name,created_by_user_id,created_at,updated_at,timezone) VALUES(?,?,?,?,?,?)").bind(space,"Encrypted files","usr_test",now,now,"UTC").run();
+    for(const [id,keyVersion] of [[plain,null],[encrypted,1]] as const){
+      await db.prepare("INSERT INTO files(id,space_id,name,content_type,size_bytes,object_key,status,application_id,principal_type,principal_id,actor_type,actor_id,created_at,encryption_key_version) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+        .bind(id,space,"document.pdf","application/pdf",100,"files/"+space+"/"+id,"ready","app_test","user","usr_test","user","usr_test",now,keyVersion).run();
+    }
+    const entry=(fileId:string,encrypted:boolean)=>({fieldKey:"document",fileId,ordinal:0,encrypted});
+    const errors=await validateFileProjectionGroups(bindings(),space,[[entry(plain,false)],[entry(encrypted,true)],[entry(plain,true)],[entry(encrypted,false)]]);
+    expect(errors.map(e=>e?.code??null)).toEqual([null,null,"INVALID_FILE_REFERENCE","INVALID_FILE_REFERENCE"]);
+    await expect(db.prepare("UPDATE files SET encryption_key_version=1 WHERE id=?").bind(plain).run()).rejects.toThrow();
+    await expect(db.prepare("UPDATE files SET encryption_key_version=NULL WHERE id=?").bind(encrypted).run()).rejects.toThrow();
+  });
+});
