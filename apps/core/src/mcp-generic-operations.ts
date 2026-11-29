@@ -2,7 +2,7 @@
 // Storage kind and source model are strictly Core-internal. The public DTO
 // contains no origin, provider, Person Directory identifier or route binding.
 import type { Context, Hono } from "hono";
-import { nativeFileReadFields, nativeFileUploadFields, externalFileUploadFields, externalFileReadFields } from "./file-read-fields";
+import { nativeFileReadFields, nativeFileUploadFields, nativeEncryptedFileFields, externalFileUploadFields, externalFileReadFields } from "./file-read-fields";
 import { requireDirectoryAccess } from "./person-directory";
 import { requireAgentDelegationSelection } from "./agent-delegation-selection";
 import { currentMcpOAuthQueryPolicy } from "./mcp-oauth-server-policy";
@@ -58,7 +58,16 @@ function operationSchema(spaceId:string,op:Operation,data?:JsonSchema,recordId?:
   return {type:"object",additionalProperties:false,properties,required,
     ...(definitions?{$defs:definitions}:{})};
 }
-function fileUploadInputSchema(fieldKeys: string[], external: boolean): JsonSchema {
+export function fileUploadInputSchema(fieldKeys: string[], external: boolean, encryptedFieldKeys: readonly string[] = []): JsonSchema {
+  const encrypted = external ? [] : fieldKeys.filter(key => encryptedFieldKeys.includes(key));
+  const ordinary = fieldKeys.filter(key => !encrypted.includes(key));
+  const beginRequired = ["fieldKey",...(external?["recordId"]:[]),"name","contentType","size"];
+  // Keep the unencrypted/External projection byte-for-byte compatible.
+  const begin = encrypted.length ? [
+    ...(ordinary.length ? [{properties:{phase:{const:"begin"},fieldKey:{enum:ordinary}},required:beginRequired,
+      not:{anyOf:[{required:["uploadId"]},{required:["encryption"]}]}}] : []),
+    {properties:{phase:{const:"begin"},fieldKey:{enum:encrypted}},required:[...beginRequired,"encryption"],not:{required:["uploadId"]}},
+  ] : [{properties:{phase:{const:"begin"}},required:beginRequired,not:{required:["uploadId"]}}];
   return {
     type: "object", additionalProperties: false,
     properties: {
@@ -69,14 +78,13 @@ function fileUploadInputSchema(fieldKeys: string[], external: boolean): JsonSche
       contentType: {type:"string",minLength:1,maxLength:255},
       size: {type:"integer",minimum:1},
       uploadId: {type:"string",pattern:"^upl_[a-f0-9]{32}$"},
+      ...(encrypted.length ? {encryption:{type:"string",const:"lsf1",description:"Required on begin for encrypted fields. Encrypt locally before PUT; never upload plaintext."}} : {}),
     },
     required: ["phase"],
     oneOf: [
-      {properties:{phase:{const:"begin"}},required:[
-        "fieldKey",...(external?["recordId"]:[]),"name","contentType","size",
-      ],not:{required:["uploadId"]}},
+      ...begin,
       {properties:{phase:{const:"complete"}},required:["uploadId"],
-        not:{anyOf:["fieldKey","recordId","name","contentType","size"].map(key=>({required:[key]}))}},
+        not:{anyOf:["fieldKey","recordId","name","contentType","size",...(encrypted.length?["encryption"]:[])].map(key=>({required:[key]}))}},
     ],
   };
 }
@@ -269,9 +277,9 @@ async function manifest(c:ContextApp,targetRef?:string,filter?:ProjectionFilter,
         inputSchema:dataSchema,title:toolOp+" "+display,
         requiredScopes:access==="read"?["resources:read"]:["resources:read","resources:write"],
         description:operation==="file_read"
-          ?"Resolve the selected record-linked file using current Core authority. Native files return a short-lived signed URL; Provider files return a freshly retrieved HTTPS reference, with expiry only if the Provider supplies it. Fetch directly; keep the URL confidential. Do not persist it as File identity."
+          ?"Resolve the selected record-linked file using current Core authority. Native files return a short-lived signed URL; Provider files return a freshly retrieved HTTPS reference, with expiry only if the Provider supplies it. Fetch directly; keep the URL confidential. When encryption metadata is returned, bytes are opaque ciphertext requiring client-side decryption. Do not persist it as File identity."
           :operation==="file_upload"
-          ?"Begin or complete a file upload supported by the current model field. Begin returns a temporary signed PUT URL and required headers; transfer bytes directly, then complete with uploadId. Keep the URL secret. Core returns its authoritative completion result; any separate record attachment requires its own permission. Multi-step uploads require timed or until-revoked Delegation, not once-only."
+          ?"Begin or complete a file upload supported by the current model field. Begin returns a temporary signed PUT URL and required headers; transfer bytes directly, then complete with uploadId. If the selected field requires encryption, explicitly acknowledge the protocol on begin and encrypt locally before PUT; never upload plaintext to such a session. Keep the URL secret. Core returns its authoritative completion result; any separate record attachment requires its own permission. Multi-step uploads require timed or until-revoked Delegation, not once-only."
           :"LifeSpace "+toolOp+". Current Core Resource, Space, Model, Policy and Delegation are revalidated at execution."}});
   };
   for(const {key,configured,model,bound,semantic} of candidates){
@@ -309,13 +317,13 @@ async function manifest(c:ContextApp,targetRef?:string,filter?:ProjectionFilter,
         const fieldKeys=nativeFileReadFields(model.definition);
         if(read&&fieldKeys.length)await push("native",key,names(semantic.display.singular),op,{
           type:"object",additionalProperties:false,
-          properties:{fieldKey:{type:"string",enum:fieldKeys},fileId:{type:"string",pattern:"^fil_[a-f0-9]{32}$"}},
+          properties:{fieldKey:{type:"string",enum:fieldKeys,...(nativeEncryptedFileFields(model.definition).length?{description:"Encrypted fields return opaque ciphertext; the consumer must decrypt locally using the source Space key."}:{})},fileId:{type:"string",pattern:"^fil_[a-f0-9]{32}$"}},
           required:["fieldKey","fileId"],
         });
       }else if(op==="file_upload"){
         const fieldKeys=nativeFileUploadFields(model.definition);
         if(write&&fieldKeys.length)await push("native",key,names(semantic.display.singular),op,
-          fileUploadInputSchema(fieldKeys,false));
+          fileUploadInputSchema(fieldKeys,false,nativeEncryptedFileFields(model.definition,true)));
       }else if(["query","get","create","update","delete"].includes(op)){
         if(!(op==="query"||op==="get"?read:write))continue;
         if(metadataOnly){await push("native",key,names(semantic.display.singular),op as Operation);continue;}
@@ -430,7 +438,7 @@ function targetRequest(c:ContextApp,item:Entry,args:Record<string,unknown>) {
       const uploadBase=base+"/models/"+encodeURIComponent(item.target)+"/file-uploads";
       method="POST";
       if(input.phase==="begin"){
-        if(Object.keys(input).some(k=>!["phase","fieldKey","recordId","name","contentType","size"].includes(k)))throw denied();
+        if(Object.keys(input).some(k=>!["phase","fieldKey","recordId","name","contentType","size",...(item.kind==="native"?["encryption"]:[])].includes(k)))throw denied();
         const {phase,...payload}=input;
         path=uploadBase;body=payload;
       }else if(input.phase==="complete"){

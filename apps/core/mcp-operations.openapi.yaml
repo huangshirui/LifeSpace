@@ -8,6 +8,10 @@ info:
     Server context and an optional explicitly selected current Delegation. This contract is Core-owned. Internal Native,
     Space Person and External Provider resolution is never a consumer contract.
     An operationRef is not an authority grant or bearer credential.
+    Native encrypted File upload projections require encryption: lsf1 on begin
+    for encrypted fields only. Consumers encrypt locally before PUT; complete
+    remains uploadId-only. File read encryption metadata identifies opaque bytes.
+    External Provider and ordinary Native upload payloads are unchanged.
 servers:
   - url: https://core.example.com
 security:

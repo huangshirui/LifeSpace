@@ -1,3 +1,7 @@
+## Generic Operations candidate · encrypted Native File protocol
+
+The current Native file_upload operation input schema requires `data.encryption=lsf1` on begin for encrypted fields only, and forbids it on complete or ordinary fields. Core forwards the explicit client declaration, never automatically adds it. file_read may return encrypted opaque bytes with transfer metadata. Existing operation selector, authority and External schema unchanged. Adapter/client schema handling still requires joint acceptance. Not deployed.
+
 ## Kernel 0.59.0 candidate · Native encrypted upload opt-in
 
 Create File Upload Session accepts optional body `encryption: "lsf1"` on both canonical and model-scoped routes. It is required for Native encrypted fields and must be omitted for ordinary, Icon and External targets. After normal authority checks, mismatched/unknown declarations return 422 before session creation or URL signing. The model is authoritative; this is a protocol acknowledgement, not a new Grant or proof of encryption. No change to unencrypted upload semantics. Not deployed.
