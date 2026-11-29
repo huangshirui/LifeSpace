@@ -103,3 +103,13 @@ test("Space settings shows encryption initialization only to Owner",async()=>{
     assert.equal(contains(t.element("space-detail"),"设置加密密码")&& !contains(t.element("space-detail"),"仅空间所有者"),access==="owner");
   }
 });
+
+test("Leaving and returning to Space settings refreshes encryption metadata",async()=>{
+  const t=await fixture("#spaces/"+A+"/settings");await flush();
+  const count=()=>t.requests.filter(r=>r.url.endsWith("/encryption")).length;
+  const before=count();assert.ok(before>=1);
+  t.location.hash="#account";t.exposed.navigate();
+  t.location.hash="#spaces/"+A+"/settings";t.exposed.navigate();await flush();await flush();
+  assert.ok(count()>before);
+  assert.ok(contains(t.element("space-detail"),"尚未设置加密密码"));
+});

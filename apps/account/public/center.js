@@ -4,6 +4,7 @@ const TABS = new Set(["oauth","delegations","external"]);
 const SPACE_TABS = {overview:"概览",members:"成员",invites:"邀请",settings:"设置"};
 let spaceTab="overview";
 let cancelSpaceEncryption=()=>{};
+let spaceEncryptionNeedsReload=false;
 const roles = {owner:"所有者",admin:"管理员",editor:"编辑者",viewer:"查看者"};
 const opNames = {query:"查询",get:"查看",file_read:"读取附件",file_upload:"上传附件",create:"新增",update:"修改",delete:"删除",relation_create:"创建语义关系",relation_get:"读取语义关系",relation_query:"查询语义关系",relation_delete:"删除语义关系"};
 const state = {user:null,csrf:null,spaces:[],space:null,auditLoaded:false,auditOffset:0,auditBusy:false,externalLoaded:false,oauthLoaded:false,oauthOffset:0,oauthBusy:false,delegationsLoaded:false,delegationOffset:0,delegationsBusy:false,revokeId:null,revokeKind:null,revokeBusy:false,emailVersion:null,emailValue:null,invite:null,spaceNames:new Map(),nameCandidates:[],referenceLoaded:false,busyAction:false};
@@ -96,7 +97,7 @@ function closeMenu() {
 }
 function navigate() {
   const {view,tab}=currentPage();
-  if(view!=="spaces")cancelSpaceEncryption();
+  if(view!=="spaces"){cancelSpaceEncryption();if(spaceTab==="settings")spaceEncryptionNeedsReload=true;}
   for(const panel of document.querySelectorAll("[data-panel]")) panel.hidden=panel.dataset.panel!==view;
   for(const link of document.querySelectorAll("[data-view]")) {
     if(link.dataset.view===view)link.setAttribute("aria-current","page");
@@ -113,6 +114,8 @@ function navigate() {
       state.space=null;spaceTab="overview";renderSpaces();clearSpaceDetail("这个空间当前不可访问，请从空间列表重新选择。");
     }else if(page.spaceId&&(state.space!==page.spaceId||spaceTab!==page.spaceTab)){
       state.space=page.spaceId;spaceTab=page.spaceTab;renderSpaces();void loadSpaceDetail(state.space);
+    }else if(spaceEncryptionNeedsReload&&state.space&&spaceTab==="settings"){
+      void loadSpaceDetail(state.space);
     }else if(!page.spaceId&&!state.space&&state.spaces.length){
       selectSpacePage(state.spaces[0].id,"overview");
     }
@@ -211,25 +214,29 @@ async function renderSpaceEncryption(target,info,current){
   const title=el("h4","","数据加密"),status=el("p","note-mini","正在读取加密状态…");
   const controls=el("div","space-encryption-controls");
   target.replaceChildren(title,status,controls);
-  let config=null,sdk=null,operation=0;
+  let config=null,sdk=null,operation=0,ready=false,submitting=false;
   let inputs=[];
-  function clearInputs(){for(const input of inputs)input.value="";inputs=[];}
+  function clearInputs(){for(const input of inputs)input.value="";}
   function cancel(){
-    operation++;sdk?.lockAll();sdk=null;clearInputs();
+    operation++;sdk?.lockAll();sdk=null;clearInputs();inputs=[];
     controls.replaceChildren();
-    if(current())showAction();
+    if(submitting){
+      ready=false;submitting=false;
+      status.textContent="保存结果尚未确认，请刷新加密状态。";
+      if(current())controls.append(actionButton("刷新加密状态",()=>void renderSpaceEncryption(target,info,current)));
+    }else if(current()&&ready)showAction();
   }
   cancelSpaceEncryption=cancel;
   function showAction(){
-    if(!current())return;
+    if(!current()||!ready)return;
     controls.replaceChildren();
     if(info.access==="owner"&&state.csrf){
       controls.append(actionButton(config?"修改加密密码":"设置加密密码",()=>showForm(),"button compact"));
     }else controls.append(el("p","note-mini","仅空间所有者可设置或修改密码。"));
   }
   function showForm(){
-    if(!current()||info.access!=="owner"||!state.csrf)return;
-    controls.replaceChildren();clearInputs();
+    if(!current()||!ready||info.access!=="owner"||!state.csrf)return;
+    controls.replaceChildren();clearInputs();inputs=[];
     const panel=el("div","space-encryption-form");
     function password(label,autocomplete){
       const wrapper=el("label","space-encryption-field",label),input=el("input");
@@ -252,7 +259,8 @@ async function renderSpaceEncryption(target,info,current){
       const token=++operation,valid=()=>current()&&token===operation;
       let oldPassword=old?.value,newPassword=next.value;
       const existing=config;
-      clearInputs();save.disabled=true;result.textContent="正在本地处理密钥…";
+      clearInputs();for(const input of inputs)input.disabled=true;
+      save.disabled=true;result.textContent="正在本地处理密钥…";
       try{
         const {createBrowserCryptoSdk}=await import("/crypto/browser.mjs");
         if(!valid())return;
@@ -267,19 +275,21 @@ async function renderSpaceEncryption(target,info,current){
         sdk.lockAll();sdk=null;oldPassword=undefined;newPassword=undefined;
         result.textContent="正在保存密钥封套…";
         const mode=existing?"rewrap":"initialize";
+        submitting=true;
         const saved=await post(base+"/"+mode,{intent:mode+"-space-encryption",confirmSpaceId:info.id,...payload});
         if(!valid())return;
-        config=saved;status.textContent="已设置加密密码 · 密钥版本 "+config.keyVersion;
+        submitting=false;config=saved;status.textContent="已设置加密密码 · 密钥版本 "+config.keyVersion;
         showAction();controls.append(el("p","note-mini","加密配置已保存。"));
       }catch{
         if(valid()){
+          ready=false;submitting=false;
           // No raw error or password echoed. Re-read authoritative state before retry.
           controls.replaceChildren(el("p","action-status","未确认保存成功。请检查当前密码，或刷新加密状态后重试。"),
             actionButton("刷新加密状态",()=>{cancel();void renderSpaceEncryption(target,info,current);}));
         }
       }finally{
         oldPassword=undefined;newPassword=undefined;
-        if(token===operation){sdk?.lockAll();sdk=null;clearInputs();}
+        if(token===operation){sdk?.lockAll();sdk=null;clearInputs();inputs=[];}
       }
     },"button primary compact");
     panel.append(warning,ack,result,save,actionButton("取消",cancel));
@@ -287,7 +297,8 @@ async function renderSpaceEncryption(target,info,current){
   }
   try{
     config=await api(base);
-    if(!current())return;
+    if(!current()||operation!==0)return;
+    ready=true;
     status.textContent=config?"已设置加密密码 · 密钥版本 "+config.keyVersion:"尚未设置加密密码";
     showAction();
     target.append(el("p","note-mini","密码仅在当前设备处理。LifeSpace 不保存密码，也不能恢复遗失的密钥。"));
@@ -295,10 +306,11 @@ async function renderSpaceEncryption(target,info,current){
     if(current())status.textContent="加密状态暂不可用。请刷新空间后重试。";
   }
 }
-window.addEventListener("pagehide",()=>cancelSpaceEncryption());
+window.addEventListener("pagehide",()=>{cancelSpaceEncryption();spaceEncryptionNeedsReload=spaceTab==="settings";});
+window.addEventListener("pageshow",event=>{if(event.persisted&&spaceEncryptionNeedsReload&&currentPage().view==="spaces"&&state.space)void loadSpaceDetail(state.space);});
 
 async function loadSpaceDetail(id) {
-  cancelSpaceEncryption();
+  cancelSpaceEncryption();spaceEncryptionNeedsReload=false;
   const revision=++spaceDetailRevision;
   const current=()=>state.space===id&&spaceDetailRevision===revision;
   const target=$("space-detail");

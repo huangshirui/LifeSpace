@@ -494,7 +494,7 @@
     {
       "id": "account-consent-bff",
       "source": "apps/account/openapi.json",
-      "operationSetSha256": "sha256:c4b2e4ffe5d34e3af1ad4ca0487cc8eb063ae31788211098dc4ab6f2f3c7e3dc",
+      "operationSetSha256": "sha256:b4d848c4dd823ee7423de89c32e9eedcdb5aafa701e57ab8359be0a2fd2a7f04",
       "groups": [
         {
           "id": "account-oauth-consent",
@@ -563,6 +563,13 @@
           "visibility": "internal",
           "operationPattern": "^GET /api/account/spaces/\\{spaceId\\}/invites$|^POST /api/account/spaces/\\{spaceId\\}/(?:members/\\{userId\\}/(?:role|remove)|invites/(?:create|\\{inviteId\\}/revoke)|avatar)$",
           "commitment": "Current-user Space management with explicit targets, Core-owned lifecycle and authority, version where Core supports it, one-time invitation plaintext and constrained avatar upload."
+        },
+        {
+          "id": "account-space-encryption",
+          "maturity": "candidate",
+          "visibility": "internal",
+          "operationPattern": "^(GET /api/account/spaces/\\{spaceId\\}/encryption|POST /api/account/spaces/\\{spaceId\\}/encryption/(initialize|rewrap))$",
+          "commitment": "Current User envelope-only same-origin read and CSRF-protected owner initialization/rewrap; Core owns authority and revision, no password or raw keys."
         }
       ]
     }
