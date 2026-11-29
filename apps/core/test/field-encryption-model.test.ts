@@ -62,7 +62,7 @@ describe("encrypted model candidate (publication gated)", () => {
     expect(new RegExp(String(field.pattern)).test(wire)).toBe(true);
     expect(new RegExp(String(field.pattern)).test("plaintext")).toBe(false);
   });
-  it("validates encrypted text without trimming; encrypted File input fails closed", () => {
+  it("validates encrypted text without trimming; File identities remain canonical", () => {
     const definition = valid(input({ type: "string", encrypted: true, maxLength: 8, nullable: true })).definition;
     expect(validateResourceData(definition,{title:"visible",secret:wire},"create")).toEqual({title:"visible",secret:wire});
     expect(validateResourceData(definition,{title:"visible"},"create")).toEqual({title:"visible"});
@@ -70,7 +70,8 @@ describe("encrypted model candidate (publication gated)", () => {
     for (const value of ["plaintext"," "+wire,wire+" ",wire+"="]) {
       expect(()=>validateResourceData(definition,{secret:value},"create")).toThrow("valid encrypted text envelope");
     }
-    expect(()=>normalizeCanonicalFieldValue("attachment",{type:"file",encrypted:true},"fil_"+"a".repeat(32))).toThrow("not yet supported");
-    expect(()=>normalizeCanonicalFieldValue("attachments",{type:"file_list",encrypted:true},[])).toThrow("not yet supported");
+    expect(normalizeCanonicalFieldValue("attachment",{type:"file",encrypted:true},"fil_"+"a".repeat(32))).toBe("fil_"+"a".repeat(32));
+    expect(normalizeCanonicalFieldValue("attachments",{type:"file_list",encrypted:true},[])).toEqual([]);
+    expect(()=>normalizeCanonicalFieldValue("attachment",{type:"file",encrypted:true},"plaintext")).toThrow();
   });
 });

@@ -80,9 +80,12 @@ export async function requireCurrentEncryptedTextKey(env: Bindings, spaceId: str
   const versions = new Set<number>();
   for (const [key, field] of Object.entries(definition.fields)) {
     if (!field.encrypted || data[key] === undefined || data[key] === null) continue;
-    if (field.type !== "string" && field.type !== "text") {
-      throw new ApiError("INVALID_RESOURCE", "Encrypted file values are not yet supported by the Runtime", 400);
+    if (field.type === "file" || field.type === "file_list") {
+      // Ready references are separately checked set-wise by File projection.
+      if (field.type === "file" || (Array.isArray(data[key]) && (data[key] as unknown[]).length > 0)) versions.add(1);
+      continue;
     }
+    if (field.type !== "string" && field.type !== "text") throw new ApiError("INVALID_RESOURCE", "Unsupported encrypted field type", 400);
     const envelope = parseEncryptedText(data[key]);
     if (!envelope) throw new ApiError("INVALID_RESOURCE", "Invalid encrypted text envelope", 400);
     versions.add(envelope.keyVersion);
