@@ -158,3 +158,7 @@ Account operation-set manifest classifies the three new BFF routes as internal c
 ## 24. Registry candidate activation and Account CI fix
 
 Native model validator now admits encrypted field declarations by default; canonical External field validation explicitly excludes them. Real Registry publication and fresh runtime descriptor loading replace the test-only mutation in the File route integration fixture. Added published-model text create/read/update, required client identity, plaintext denial and model envelope read. Normative DSL/collection candidate rules updated; no existing model changed. Account worker route regex corrected after full Check failed with invalid flags; PR-only CI had passed but was insufficient. Release remains gated by latest full CI, adapter and browser acceptance, with no merge or deployment.
+
+## 25. Published encrypted Native Batch/Bulk and Grant acceptance
+
+Added real JWT-authenticated Core HTTP integration coverage using a freshly published encrypted model (no descriptor overrides), distinct source Spaces, actual AES-GCM ciphertext and D1. Covers atomic multi-create and rollback on plaintext/collision, missing identity/config, wrong key version, non-atomic Bulk partial success and opaque collision error, ciphertext-only history, direct nonmember model Grant envelope/record read with no Space-wide authority and denial after revocation. CI is required; no production or remote staging claim. Prior Account/SDK/Registry candidate full Check and n8n candidate CI passed.
