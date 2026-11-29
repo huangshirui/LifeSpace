@@ -1,7 +1,16 @@
 import {describe,expect,it} from "vitest";
-import {nativeFileEncryptionMetadata,validateEncryptedFileBytes,MAX_ENCRYPTED_FILE_BYTES,encryptedFileTransferSize} from "../src/native-file-encryption";
+import {nativeFileEncryptionMetadata,validateEncryptedFileBytes,MAX_ENCRYPTED_FILE_BYTES,encryptedFileTransferSize,requireFileUploadEncryption} from "../src/native-file-encryption";
 import {nativeFileAad} from "../src/field-encryption";
 describe("candidate Native file encryption container",()=>{
+  it("requires exact opt-in only for encrypted targets",()=>{
+    expect(()=>requireFileUploadEncryption(true,"lsf1")).not.toThrow();
+    expect(()=>requireFileUploadEncryption(false,undefined)).not.toThrow();
+    expect(()=>requireFileUploadEncryption(true,undefined)).toThrow(expect.objectContaining({code:"FILE_ENCRYPTION_REQUIRED",status:422}));
+    expect(()=>requireFileUploadEncryption(false,"lsf1")).toThrow(expect.objectContaining({code:"FILE_ENCRYPTION_NOT_ALLOWED",status:422}));
+    for(const value of [null,true,{},1,"LSF1"," lsf1","lsf2",""]){
+      for(const mode of [true,false]) expect(()=>requireFileUploadEncryption(mode,value)).toThrow(expect.objectContaining({code:"FILE_ENCRYPTION_UNSUPPORTED",status:422}));
+    }
+  });
   it("uses fixed overhead and preserves original metadata outside the opaque transfer",()=>{
     expect(nativeFileEncryptionMetadata(10,1)).toEqual({format:"lsf1",keyVersion:1,transferSize:46,transferContentType:"application/octet-stream"});
     expect(MAX_ENCRYPTED_FILE_BYTES).toBe(100*1024*1024);

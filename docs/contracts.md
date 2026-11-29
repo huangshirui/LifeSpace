@@ -1,3 +1,7 @@
+## Kernel 0.59.0 candidate · Native encrypted upload opt-in
+
+Create File Upload Session accepts optional body `encryption: "lsf1"` on both canonical and model-scoped routes. It is required for Native encrypted fields and must be omitted for ordinary, Icon and External targets. After normal authority checks, mismatched/unknown declarations return 422 before session creation or URL signing. The model is authoritative; this is a protocol acknowledgement, not a new Grant or proof of encryption. No change to unencrypted upload semantics. Not deployed.
+
 ## Kernel 0.59.0 candidate · Model-scoped Space wrapper read
 
 Optional `modelKey` on GET Space encryption selects the current Native encrypted model, requires direct User `resources:read` and current model read authority/policy, returns the same source Space wrapper or null; inaccessible model is opaque 404. No new path, operation fingerprint, Scope or Grant. Space-wide GET without modelKey and owner-only POST/PATCH unchanged. Candidate only, not deployed.

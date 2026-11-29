@@ -113,3 +113,18 @@ export async function promoteEncryptedFile(
     throw error;
   }
 }
+
+
+/** Explicit opt-in is per upload, not an Application grant. An old client must
+ * never receive a writable staging URL for an encrypted field. */
+export function requireFileUploadEncryption(encrypted: boolean, declaration: unknown): void {
+  if (encrypted && declaration === undefined) {
+    throw new ApiError("FILE_ENCRYPTION_REQUIRED", "This field requires a supported encrypted File upload protocol", 422);
+  }
+  if (declaration !== undefined && declaration !== FILE_ENCRYPTION_FORMAT) {
+    throw new ApiError("FILE_ENCRYPTION_UNSUPPORTED", "Unsupported File encryption protocol", 422);
+  }
+  if (!encrypted && declaration !== undefined) {
+    throw new ApiError("FILE_ENCRYPTION_NOT_ALLOWED", "This field does not support encrypted File uploads", 422);
+  }
+}

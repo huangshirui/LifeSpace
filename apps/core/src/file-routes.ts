@@ -1,4 +1,4 @@
-import { FILE_CIPHERTEXT_MIME, NATIVE_MAX_FILE_BYTES, FILE_KEY_VERSION, nativeFileEncryptionMetadata, encryptedFileTransferSize, promoteEncryptedFile } from "./native-file-encryption";
+import { FILE_CIPHERTEXT_MIME, NATIVE_MAX_FILE_BYTES, FILE_KEY_VERSION, nativeFileEncryptionMetadata, encryptedFileTransferSize, promoteEncryptedFile, requireFileUploadEncryption } from "./native-file-encryption";
 import { createSpaceKeyVersionReader } from "./encrypted-mutation";
 import { AwsClient } from "aws4fetch";
 import type { Context, Hono } from "hono";
@@ -194,7 +194,7 @@ async function loadSession(env: Bindings, spaceId: string, uploadId: string): Pr
 async function createSession(context: Context<AppEnv>) {
   const input = object(await context.req.json<unknown>().catch(() => null));
   const routeModel = context.req.param("modelKey");
-  onlyKeys(input, routeModel ? ["fieldKey", "recordId", "name", "contentType", "size"] : ["modelKey", "fieldKey", "recordId", "name", "contentType", "size"]);
+  onlyKeys(input, routeModel ? ["fieldKey", "recordId", "name", "contentType", "size", "encryption"] : ["modelKey", "fieldKey", "recordId", "name", "contentType", "size", "encryption"]);
   const modelKey = bounded(routeModel ?? input.modelKey, "modelKey", 63);
   const fieldKey = bounded(input.fieldKey, "fieldKey", 63);
   const recordId = input.recordId === undefined || input.recordId === null ? null : bounded(input.recordId, "recordId", 256);
@@ -207,6 +207,8 @@ async function createSession(context: Context<AppEnv>) {
   }
   const spaceId = context.req.param("spaceId")!;
   const target = await resolveTarget(context.env, context.get("principal"), spaceId, modelKey, fieldKey, recordId, delegationId(context));
+  // Check before allocating a session or signing any writable staging URL.
+  requireFileUploadEncryption(target.encrypted === true, input.encryption);
   if (size > target.maxBytes) throw new ApiError("FILE_TOO_LARGE", `File exceeds the field upload limit of ${target.maxBytes} bytes`, 413);
   const execution = target.decision.principal;
   const executionActor = actor(execution);
