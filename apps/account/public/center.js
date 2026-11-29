@@ -250,17 +250,18 @@ async function renderSpaceEncryption(target,info,current){
       :"仅模型声明加密的字段受保护。请使用长且独立的密码，遗失密码可能永久失去数据。");
     const ack=el("label","space-encryption-ack"),checkbox=el("input");checkbox.type="checkbox";
     ack.append(checkbox,el("span","","我已了解密码无法找回及修改密码的限制。"));
-    const result=el("p","action-status");result.setAttribute("role","status");
+    const result=el("p","action-status");result.setAttribute("role","status");result.hidden=true;
+    function report(message,error=false){result.textContent=message;result.dataset.error=String(error);result.hidden=!message;}
     const save=actionButton(config?"确认修改":"确认设置",async()=>{
       if(save.disabled||!current()||!state.csrf)return;
       if(!next.value||next.value!==confirm.value||(old&&!old.value)||!checkbox.checked){
-        result.textContent="请完整输入密码、确认一致并阅读提示。";return;
+        report("请完整输入密码、确认一致并阅读提示。",true);return;
       }
       const token=++operation,valid=()=>current()&&token===operation;
       let oldPassword=old?.value,newPassword=next.value;
       const existing=config;
       clearInputs();for(const input of inputs)input.disabled=true;
-      save.disabled=true;result.textContent="正在本地处理密钥…";
+      save.disabled=true;checkbox.disabled=true;report("正在本地处理密钥…");
       try{
         const {createBrowserCryptoSdk}=await import("/crypto/browser.mjs");
         if(!valid())return;
@@ -273,7 +274,7 @@ async function renderSpaceEncryption(target,info,current){
         await sdk.unlock(info.id,newPassword,{...payload.envelope,revision:existing?existing.revision+1:1});
         if(!valid())return;
         sdk.lockAll();sdk=null;oldPassword=undefined;newPassword=undefined;
-        result.textContent="正在保存密钥封套…";
+        report("正在保存密钥封套…");
         const mode=existing?"rewrap":"initialize";
         submitting=true;
         const saved=await post(base+"/"+mode,{intent:mode+"-space-encryption",confirmSpaceId:info.id,...payload});
@@ -284,15 +285,19 @@ async function renderSpaceEncryption(target,info,current){
         if(valid()){
           ready=false;submitting=false;
           // No raw error or password echoed. Re-read authoritative state before retry.
-          controls.replaceChildren(el("p","action-status","未确认保存成功。请检查当前密码，或刷新加密状态后重试。"),
+          const failure=el("p","action-status","未确认保存成功。请检查当前密码，或刷新加密状态后重试。");
+          failure.dataset.error="true";failure.setAttribute("role","status");
+          controls.replaceChildren(failure,
             actionButton("刷新加密状态",()=>{cancel();void renderSpaceEncryption(target,info,current);}));
         }
       }finally{
         oldPassword=undefined;newPassword=undefined;
         if(token===operation){sdk?.lockAll();sdk=null;clearInputs();inputs=[];}
       }
-    },"button primary compact");
-    panel.append(warning,ack,result,save,actionButton("取消",cancel));
+    },"button primary");
+    const actions=el("div","space-encryption-actions");
+    actions.append(save,actionButton("取消",cancel,"button"));
+    panel.append(warning,ack,result,actions);
     controls.append(panel);
   }
   try{

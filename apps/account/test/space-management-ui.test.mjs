@@ -113,3 +113,27 @@ test("Leaving and returning to Space settings refreshes encryption metadata",asy
   assert.ok(count()>before);
   assert.ok(contains(t.element("space-detail"),"尚未设置加密密码"));
 });
+
+
+test("Encryption form has a hidden initial status, native checkbox and grouped actions",async()=>{
+  const t=await fixture("#spaces/"+A+"/settings");await flush();
+  const find=(n,p)=>p(n)?n:n.children.map(c=>find(c,p)).find(Boolean);
+  const root=t.element("space-detail");
+  find(root,n=>n.tag==="button"&&n.textContent==="设置加密密码").events.get("click")();
+  const panel=find(root,n=>n.className==="space-encryption-form");
+  const result=find(panel,n=>n.className==="action-status");
+  const ack=find(panel,n=>n.className==="space-encryption-ack");
+  const actions=find(panel,n=>n.className==="space-encryption-actions");
+  assert.equal(result.hidden,true);assert.equal(result.textContent,"");
+  assert.equal(ack.tag,"label");assert.equal(ack.children[0].type,"checkbox");
+  assert.equal(ack.children[1].tag,"span");
+  assert.deepEqual(actions.children.map(n=>n.textContent),["确认设置","取消"]);
+  await actions.children[0].events.get("click")();
+  assert.equal(result.hidden,false);assert.equal(result.dataset.error,"true");
+  assert.match(result.textContent,/请完整输入密码/);
+  assert.ok(!t.requests.some(r=>r.url.endsWith("/encryption/initialize")));
+  actions.children[1].events.get("click")();
+  assert.ok(!find(root,n=>n.className==="space-encryption-form"));
+  find(root,n=>n.tag==="button"&&n.textContent==="设置加密密码").events.get("click")();
+  assert.equal(find(root,n=>n.className==="action-status").hidden,true);
+});
