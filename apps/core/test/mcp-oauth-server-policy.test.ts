@@ -109,3 +109,28 @@ describe("Core-owned MCP Server resource and operation boundary", () => {
     ]) expect(() => allowedMcpQueryModels(bad)).toThrow();
   });
 });
+
+describe("Content operation selection",()=>{
+  it("never treats ordinary CRUD or File permission as Content operation exposure",async()=>{
+    const modelKey="content_example",id="mcp_"+"a".repeat(32);
+    const root="/api/v1/spaces/spc_example/models/"+modelKey+"/records/rec_example/content";
+    const entry="/cnt_"+"b".repeat(32);
+    const cases=[["GET","","content_list"],["POST","","content_create"],["PATCH",entry,"content_update"],["DELETE",entry,"content_delete"],["POST",entry+"/file-download","content_file_read"],["POST","/file-uploads","content_file_upload"],["POST","/file-uploads/upl_"+"c".repeat(32)+"/complete","content_file_upload"]] as const;
+    let config=JSON.stringify({models:[{modelKey,operations:["get","query","create","update","delete","file_read","file_upload"]}]});
+    let enabled=1;
+    const db={prepare:()=>({bind:()=>({first:async()=>({enabled,config_json:config})})})} as unknown as D1Database;
+    const resource="https://core.example.test/mcp/"+id;
+    for(const [method,tail] of cases)await expect(currentMcpOAuthQueryPolicy(db,resource,method,root+tail)).rejects.toMatchObject({status:403});
+    for(const [method,tail,operation] of cases){
+      config=JSON.stringify({models:[{modelKey,operations:[operation]}]});
+      expect(allowedMcpToolModels(config)).toEqual([modelKey]);
+      expect(allowedMcpQueryModels(config)).toEqual([]);
+      expect(configuredMcpOAuthScopes(config)).toEqual(["resources:read",...(["content_list","content_file_read"].includes(operation)?[]:["resources:write"])]);
+      await expect(currentMcpOAuthQueryPolicy(db,resource,method,root+tail)).resolves.toMatchObject({modelOperations:{[modelKey]:[operation]}});
+      await expect(currentMcpOAuthQueryPolicy(db,resource,method,(root+tail).replace(modelKey,"other_model"))).rejects.toMatchObject({status:403});
+      enabled=0;
+      await expect(currentMcpOAuthQueryPolicy(db,resource,method,root+tail)).rejects.toMatchObject({status:403});
+      enabled=1;
+    }
+  });
+});

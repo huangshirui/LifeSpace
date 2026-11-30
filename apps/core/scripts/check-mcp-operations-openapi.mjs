@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { parse } from "yaml";
 const doc=parse(readFileSync(new URL("../mcp-operations.openapi.yaml",import.meta.url),"utf8"));
 assert.equal(doc.openapi,"3.1.0");
-assert.equal(doc.info.version,"0.8.0");
+assert.equal(doc.info.version,"0.9.0");
 const get=doc.paths["/api/v1/spaces/{spaceId}/_discovery/operations"].get;
 assert.deepEqual(get.parameters.filter(p=>p.in==="query").map(p=>p.name),["modelKey","operation","includeBatch","mode"]);
 for(const p of get.parameters.filter(p=>p.in==="query"&&p.name!=="mode"&&p.name!=="includeBatch")) {
@@ -36,3 +36,9 @@ for(const op of ["batch_create","batch_update","batch_delete"]) {
 }
 assert.ok(doc.paths["/api/v1/spaces/{spaceId}/models/batch"].post);
 console.log("Generic Operations OpenAPI syntax and target projection checks passed");
+
+for(const op of ["content_list","content_create","content_update","content_delete","content_file_read","content_file_upload"]){
+  assert.ok(new RegExp(descriptor.properties.operation.pattern).test(op));
+  assert.ok(new RegExp(get.parameters.find(p=>p.name==="operation").schema.pattern).test(op));
+  assert.ok(new RegExp(eligible.properties.operation.pattern).test(op));
+}

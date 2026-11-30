@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: LifeSpace Core Generic Operations (Candidate)
-  version: 0.8.0
+  version: 0.9.0
   description: |
     Protocol-neutral, authenticated operation projection for the current OAuth
     MCP Agent execution context or opaque Agent credential with configured MCP
