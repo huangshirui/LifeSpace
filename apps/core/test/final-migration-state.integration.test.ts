@@ -49,9 +49,19 @@ describe("final migration state", () => {
     expect(indexes.results.some((row) => row.unique === 1)).toBe(true);
   });
 
+  it("adds independent Content storage, audit and parent-order index", async () => {
+    const db = (env as unknown as TestEnv).DB;
+    const tables = await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'content_%'").all<{ name: string }>();
+    expect(tables.results.map(row => row.name).sort()).toEqual([
+      "content_entries", "content_entry_change_delegations", "content_entry_changes",
+    ]);
+    const indexes = await db.prepare("PRAGMA index_list(content_entries)").all<{ name: string }>();
+    expect(indexes.results.some(row => row.name === "idx_content_entries_parent_order")).toBe(true);
+  });
+
   it("reports the latest Core schema version", async () => {
     const db = (env as unknown as TestEnv).DB;
     const row = await db.prepare("SELECT value FROM schema_metadata WHERE key='schema_version'").first<{ value: string }>();
-    expect(row?.value).toBe("86");
+    expect(row?.value).toBe("88");
   });
 });

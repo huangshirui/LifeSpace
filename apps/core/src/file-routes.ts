@@ -20,6 +20,7 @@ import {
 import { executeExternalOperation } from "./external-runtime";
 import { externalFileReadFields } from "./file-read-fields";
 import { parseFileRefList } from "./file-ref";
+import { CONTENT_FILE_FIELD } from "./content-capability";
 
 type AppEnv = { Bindings: Bindings; Variables: Variables };
 type App = Hono<AppEnv>;
@@ -157,6 +158,15 @@ async function resolveTarget(
 
   const model = await getRuntimeModel(env, modelKey);
   if (!model || model.definition.origin === "external") throw new ApiError("MODEL_NOT_FOUND", "Model not found", 404);
+  if (fieldKey === CONTENT_FILE_FIELD) {
+    if (!recordId || model.definition.capabilities?.content?.enabled !== true) throw new ApiError("FILE_UPLOAD_UNSUPPORTED","Content unavailable",405);
+    const decision=await requireModelAccess(env,principal,spaceId,model,"write",{delegationId:selectedDelegation,recordId},observeAuthorityBatch);
+    if(decision.authority.singleUse)throw new ApiError("FILE_UPLOAD_SINGLE_USE_UNSUPPORTED","Multi-step Content upload cannot use single-use Delegation",422);
+    const record=await getGenericResource(env,spaceId,model,recordId);
+    if(!record)throw new ApiError("RESOURCE_NOT_FOUND","Parent Record not found",404);
+    await requireModelPolicy(env,decision.principal,spaceId,model,"update",record,{},decision.policyIdentity);
+    return {destination:"native",maxBytes:NATIVE_MAX_BYTES,decision,nativeModel:model,encrypted:false};
+  }
   if (fieldKey === RECORD_ICON_FIELD) {
     const decision = await requireModelAccess(env, principal, spaceId, model, "write", {
       delegationId: selectedDelegation,
@@ -191,13 +201,14 @@ async function loadSession(env: Bindings, spaceId: string, uploadId: string): Pr
   return row;
 }
 
-async function createSession(context: Context<AppEnv>) {
+async function createSession(context: Context<AppEnv>, contentRecordId?: string) {
   const input = object(await context.req.json<unknown>().catch(() => null));
   const routeModel = context.req.param("modelKey");
-  onlyKeys(input, routeModel ? ["fieldKey", "recordId", "name", "contentType", "size", "encryption"] : ["modelKey", "fieldKey", "recordId", "name", "contentType", "size", "encryption"]);
+  onlyKeys(input, contentRecordId ? ["name","contentType","size"] : routeModel ? ["fieldKey", "recordId", "name", "contentType", "size", "encryption"] : ["modelKey", "fieldKey", "recordId", "name", "contentType", "size", "encryption"]);
   const modelKey = bounded(routeModel ?? input.modelKey, "modelKey", 63);
-  const fieldKey = bounded(input.fieldKey, "fieldKey", 63);
-  const recordId = input.recordId === undefined || input.recordId === null ? null : bounded(input.recordId, "recordId", 256);
+  const fieldKey = contentRecordId ? CONTENT_FILE_FIELD : bounded(input.fieldKey, "fieldKey", 63);
+  if(!contentRecordId && fieldKey===CONTENT_FILE_FIELD)throw new ApiError("FILE_UPLOAD_UNSUPPORTED","Use the Content upload route",405);
+  const recordId = contentRecordId ?? (input.recordId === undefined || input.recordId === null ? null : bounded(input.recordId, "recordId", 256));
   const name = bounded(input.name, "name", 512);
   const contentType = bounded(input.contentType, "contentType", 255).toLowerCase();
   if (!Number.isInteger(input.size) || Number(input.size) < 1) throw new ApiError("VALIDATION_ERROR", "size must be a positive integer", 422);
@@ -294,6 +305,8 @@ async function completeSession(context: Context<AppEnv>) {
   const row = await measurePerformancePhase(context, "file.session_read", () =>
     loadSession(context.env, spaceId, context.req.param("uploadId")!));
   const routeModel = context.req.param("modelKey");
+  const contentRecordId=context.req.param("recordId");
+  if ((row.field_key===CONTENT_FILE_FIELD)!==Boolean(contentRecordId) || (contentRecordId && row.record_id!==contentRecordId)) throw new ApiError("UPLOAD_NOT_FOUND","Upload not found",404);
   // For an exposed MCP session, check current authority and matching execution
   // before revealing status or performing expiry cleanup.
   const authorize = async () => {
@@ -593,9 +606,10 @@ async function deleteNativeFile(context: Context<AppEnv>) {
       deletion_requested_at=?,deleted_by_principal_type=?,deleted_by_principal_id=?,
       deleted_by_actor_type=?,deleted_by_actor_id=?
       WHERE id=? AND space_id=? AND status='ready'
-      AND NOT EXISTS(SELECT 1 FROM resource_file_links WHERE file_id=?)`).bind(
+      AND NOT EXISTS(SELECT 1 FROM resource_file_links WHERE file_id=?)
+      AND NOT EXISTS(SELECT 1 FROM content_entries WHERE file_id=? AND deleted_at IS NULL)`).bind(
       new Date().toISOString(), principal.type, principal.id, acting.type, acting.id,
-      fileId, spaceId, fileId,
+      fileId, spaceId, fileId,fileId,
     ).run();
     if (!marked.meta.changes) throw new ApiError("FILE_IN_USE", "Detach File from all Records before deletion", 409);
   } else if (file.status !== "deleting") {
@@ -669,9 +683,11 @@ export async function cleanupFileUploads(env: Bindings): Promise<void> {
 }
 
 export function registerFileRoutes(app: App): void {
-  app.post("/api/v1/spaces/:spaceId/file-uploads", createSession);
+  app.post("/api/v1/spaces/:spaceId/file-uploads", c=>createSession(c));
   app.post("/api/v1/spaces/:spaceId/file-uploads/:uploadId/complete", completeSession);
-  app.post("/api/v1/spaces/:spaceId/models/:modelKey/file-uploads", createSession);
+  app.post("/api/v1/spaces/:spaceId/models/:modelKey/file-uploads", c=>createSession(c));
+  app.post("/api/v1/spaces/:spaceId/models/:modelKey/records/:recordId/content/file-uploads", c=>createSession(c,c.req.param("recordId")));
+  app.post("/api/v1/spaces/:spaceId/models/:modelKey/records/:recordId/content/file-uploads/:uploadId/complete", completeSession);
   app.post("/api/v1/spaces/:spaceId/models/:modelKey/file-uploads/:uploadId/complete", completeSession);
   app.post("/api/v1/spaces/:spaceId/file-downloads", createDownload);
   // Exact model/record path is a protocol-neutral alias of the canonical

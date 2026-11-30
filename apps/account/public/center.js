@@ -6,7 +6,7 @@ let spaceTab="overview";
 let cancelSpaceEncryption=()=>{};
 let spaceEncryptionNeedsReload=false;
 const roles = {owner:"所有者",admin:"管理员",editor:"编辑者",viewer:"查看者"};
-const opNames = {query:"查询",get:"查看",file_read:"读取附件",file_upload:"上传附件",create:"新增",update:"修改",delete:"删除",relation_create:"创建语义关系",relation_get:"读取语义关系",relation_query:"查询语义关系",relation_delete:"删除语义关系"};
+const opNames = {content_list:"查看补充内容",content_create:"添加补充内容",content_update:"修改补充内容",content_delete:"删除补充内容",content_file_read:"下载内容附件",content_file_upload:"上传内容附件",query:"查询",get:"查看",file_read:"读取附件",file_upload:"上传附件",create:"新增",update:"修改",delete:"删除",relation_create:"创建语义关系",relation_get:"读取语义关系",relation_query:"查询语义关系",relation_delete:"删除语义关系"};
 const state = {user:null,csrf:null,spaces:[],space:null,auditLoaded:false,auditOffset:0,auditBusy:false,externalLoaded:false,oauthLoaded:false,oauthOffset:0,oauthBusy:false,delegationsLoaded:false,delegationOffset:0,delegationsBusy:false,revokeId:null,revokeKind:null,revokeBusy:false,emailVersion:null,emailValue:null,invite:null,spaceNames:new Map(),nameCandidates:[],referenceLoaded:false,busyAction:false};
 const msg = e => e instanceof Error ? e.message : "请求暂时不可用";
 async function api(path,options={}) {

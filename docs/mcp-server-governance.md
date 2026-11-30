@@ -117,3 +117,8 @@ For a **read-only protocol wire** probe after protected Staging deployment, set 
 
 ### Semantic Relation operations (development candidate)
 For a published model with outgoing Semantic Relation declarations, Console can select relation_get/query (read) and relation_create/delete (write) independently of ordinary CRUD. Core validates the published capability. The target model must separately expose get and the current represented Agent must select a matching approved target get Delegation. No implicit update grant or direct OAuth relation execution. MCP projection and staging acceptance are required before release.
+
+
+## Content operation selection (development candidate)
+
+A Native Model with `capabilities.content.enabled: true` offers six additional explicit Model operations: `content_list`, `content_create`, `content_update`, `content_delete`, `content_file_read`, `content_file_upload`. Read operations require read authority; mutations and upload require write authority. Existing Server configurations are not automatically expanded. Discovery and execution both recheck the current Model capability and selected operation; disabled Content is not executable even with stale discovery. Account exact-operation approvals apply independently; two-phase Content upload requires repeatable approval. No separate Content Grant, no client-side Content encryption in this release. Candidate only, pending CI and staging acceptance.

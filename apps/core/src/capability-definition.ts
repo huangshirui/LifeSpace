@@ -44,7 +44,10 @@ export type CheckInCapabilityDefinition = {
   allowedStatuses?: string[];
 };
 
+export type ContentCapabilityDefinition = { enabled: boolean };
+
 export type CapabilityDefinitions = {
+  content?: ContentCapabilityDefinition;
   checkIn?: CheckInCapabilityDefinition;
   recurrence?: RecurrenceCapabilityDefinition;
   temporal?: TemporalCapabilityDefinition;
@@ -214,9 +217,24 @@ export function validateCapabilities(
     return { issues };
   }
   for (const key of Object.keys(raw)) {
-    if (key !== "temporal" && key !== "calendar" && key !== "recurrence" && key !== "checkIn") issue(issues, `capabilities.${key}`, "UNSUPPORTED_CAPABILITY", `Capability ${key} is not registered`);
+    if (key !== "temporal" && key !== "calendar" && key !== "recurrence" && key !== "checkIn" && key !== "content") issue(issues, `capabilities.${key}`, "UNSUPPORTED_CAPABILITY", `Capability ${key} is not registered`);
   }
   const capabilities: CapabilityDefinitions = {};
+  if (raw.content !== undefined) {
+    const entry = raw.content;
+    if (!isObject(entry)) {
+      issue(issues, "capabilities.content", "INVALID_CAPABILITY", "content must be an object");
+    } else {
+      for (const key of Object.keys(entry)) {
+        if (key !== "enabled") issue(issues, "capabilities.content." + key, "UNKNOWN_PROPERTY", "Unknown Content capability property");
+      }
+      if (typeof entry.enabled !== "boolean") {
+        issue(issues, "capabilities.content.enabled", "INVALID_BOOLEAN", "enabled must be boolean");
+      } else if (!issues.some((value) => value.path.startsWith("capabilities.content."))) {
+        capabilities.content = { enabled: entry.enabled };
+      }
+    }
+  }
   if (raw.temporal !== undefined) {
     const temporal = validateTemporal(raw.temporal, fields);
     issues.push(...temporal.issues);

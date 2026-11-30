@@ -11,6 +11,7 @@ import type { FieldDefinition, ModelDefinition } from "./model-definition";
 import type { PublishedModel } from "./model-registry";
 import { referenceLabelSemantic } from "./reference-label";
 import { genericComparisonFieldSemantics } from "./query-semantics";
+import { addContentContract, contentEnabled, contentSchemas } from "./content-model-contract";
 
 export type JsonSchema = Record<string, unknown>;
 export type OpenApiDocument = Record<string, unknown>;
@@ -1238,6 +1239,7 @@ function modelOpenApi(model: PublishedModel, schemas: Record<string, JsonSchema>
 
   addTemporalContract(model, schemas, paths, recordPath, resourceName);
   addCheckInContract(model, schemas, paths, recordPath, resourceName);
+  addContentContract(model, schemas, paths, recordPath, schemaName(model, ""));
 }
 
 function jsonSchemaBundle(models: PublishedModel[]): JsonSchema {
@@ -1256,6 +1258,7 @@ function jsonSchemaBundle(models: PublishedModel[]): JsonSchema {
     defs[`${prefix}Update`] = updateSchema(model);
     defs[`${prefix}Resource`] = resourceSchema(model);
     defs[`${prefix}VersionRequest`] = versionRequestSchema();
+    if (contentEnabled(model)) for (const [suffix, schema] of Object.entries(contentSchemas())) defs[prefix + suffix] = schema;
     defs[canonicalFilterName] = canonicalQuery.filter;
     defs[canonicalQueryName] = canonicalQuery.query;
     const capabilityActions = [
@@ -1274,6 +1277,14 @@ function jsonSchemaBundle(models: PublishedModel[]): JsonSchema {
       actions: [...Object.keys(model.definition.actions ?? {}).sort(), ...capabilityActions],
       capabilities: Object.keys(model.definition.capabilities ?? {}).sort(),
       capabilityBindings: structuredClone(model.definition.capabilities ?? {}),
+      ...(contentEnabled(model) ? {
+        contentListQuerySchema: "#/$defs/" + prefix + "ContentListQuery",
+        contentCreateSchema: "#/$defs/" + prefix + "ContentCreateRequest",
+        contentUpdateSchema: "#/$defs/" + prefix + "ContentUpdateRequest",
+        contentDeleteSchema: "#/$defs/" + prefix + "ContentDeleteRequest",
+        contentEntrySchema: "#/$defs/" + prefix + "ContentEntry",
+        contentFileUploadSchema: "#/$defs/" + prefix + "ContentFileUploadRequest",
+      } : {}),
     };
   }
   return {

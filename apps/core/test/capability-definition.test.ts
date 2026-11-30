@@ -20,6 +20,32 @@ describe("Capability Model Definition", () => {
     });
   });
 
+  it.each([true, false])("validates the explicit Content switch (%s) without adding model fields", (enabled) => {
+    const input = { ...structuredClone(DAY_RECORD_MODEL_DEFINITION),
+      capabilities: { ...DAY_RECORD_MODEL_DEFINITION.capabilities, content: { enabled } } };
+    const result = validateModelDefinition(input);
+    const original = validateModelDefinition(DAY_RECORD_MODEL_DEFINITION);
+    expect(result.valid).toBe(true);
+    if (!result.valid || !original.valid) throw new Error("Expected valid model definitions");
+    expect(result.definition.capabilities?.content).toEqual({ enabled });
+    expect(result.definition.fields).toEqual(original.definition.fields);
+    expect(original.definition.capabilities?.content).toBeUndefined();
+  });
+
+  it.each([true, false, {}, { enabled: "true" }, { enabled: true, types: ["text"] }])
+  ("rejects unsupported Content metadata (%j)", (content) => {
+    const input = { ...structuredClone(DAY_RECORD_MODEL_DEFINITION),
+      capabilities: { ...DAY_RECORD_MODEL_DEFINITION.capabilities, content } };
+    expect(validateModelDefinition(input).valid).toBe(false);
+  });
+
+  it("rejects Content on External Models", () => {
+    const input = { definitionVersion: DAY_RECORD_MODEL_DEFINITION.definitionVersion,
+      origin: "external", key: "ext_content_test", display: { singular: "Test", plural: "Tests" },
+      fields: {}, access: ["read"], capabilities: { content: { enabled: true } } };
+    expect(codes(input)).toContain("EXTERNAL_NATIVE_SEMANTICS_UNSUPPORTED");
+  });
+
   it("rejects unknown capabilities", () => {
     const input = structuredClone(DAY_RECORD_MODEL_DEFINITION) as typeof DAY_RECORD_MODEL_DEFINITION;
     (input.capabilities as unknown as Record<string, unknown>).executeSql = { enabled: true };

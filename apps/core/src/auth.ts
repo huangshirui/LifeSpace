@@ -1,3 +1,4 @@
+import { contentRouteOperation, contentOperationAccess } from "./content-operations";
 import type { MiddlewareHandler } from "hono";
 import { verify } from "hono/jwt";
 import { isPrincipalType, type Bindings, type Principal, type Variables } from "./env";
@@ -27,6 +28,8 @@ export function oauthExecutionRouteAllowed(method: string, path: string, spaceId
   if (!/^spc_[A-Za-z0-9_-]+$/u.test(spaceId)) return false;
   // spaceId is validated against an ASCII-only identifier grammar above.
   const escaped = spaceId;
+  const content=contentRouteOperation(method,path);
+  if(content)return content.spaceId===spaceId&&(contentOperationAccess(content.operation)==="read"||write);
   const relation=oauthRelationOperation(method,path);
   if(relation&&path.startsWith("/api/v1/spaces/"+escaped+"/"))
     return semanticRelationOperationAccess(relation)==="read" || write;

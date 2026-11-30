@@ -618,7 +618,7 @@ export async function validateFileProjectionGroups(
   if (!ids.length) return groups.map(() => null);
   const found = new Map<string, number | null>();
   const statements = chunkD1Values(ids, 1).map((chunk) => env.DB.prepare(`SELECT id,encryption_key_version FROM files
-    WHERE space_id=? AND status='ready' AND id IN (${chunk.map(() => "?").join(",")})`).bind(spaceId, ...chunk));
+    WHERE space_id=? AND status='ready' AND id IN (${chunk.map(() => "?").join(",")}) AND NOT EXISTS(SELECT 1 FROM file_upload_sessions u WHERE u.file_id=files.id AND u.field_key='__content' AND u.status='completed')`).bind(spaceId, ...chunk));
   const results = await env.DB.batch<{ id: string; encryption_key_version: number | null }>(statements);
   for (const result of results) for (const row of result.results ?? []) found.set(row.id,row.encryption_key_version ?? null);
   return groups.map((group) => group.some((entry) => !found.has(entry.fileId) || (entry.encrypted ? found.get(entry.fileId) !== 1 : found.get(entry.fileId) !== null))

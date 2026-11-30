@@ -1,3 +1,4 @@
+import { isContentOperation, contentOperationAccess, contentRouteOperation } from "./content-operations";
 import { ApiError } from "./http";
 import { isOAuthBatchPath, type OAuthBatchSelection } from "./mcp-batch-operation";
 import { isSemanticRelationOperation, semanticRelationOperationAccess, type SemanticRelationOperation } from "./semantic-relation-definition";
@@ -69,7 +70,7 @@ export function configuredMcpOAuthScopes(configJson: string): string[] {
       || !Array.isArray(row.operations) || !row.operations.length
       || row.operations.some(op => typeof op !== "string")) throw forbidden();
     return row.operations.some(op => ["create", "update", "delete", "file_upload"].includes(op)
-      || (isSemanticRelationOperation(op) && semanticRelationOperationAccess(op)==="write"));
+      || (isContentOperation(op)&&contentOperationAccess(op)==="write") || (isSemanticRelationOperation(op) && semanticRelationOperationAccess(op)==="write"));
   });
   const resources = config.resources ?? [];
   const personWrites = (resources as unknown[]).some(entry => {
@@ -101,7 +102,7 @@ export function allowedMcpToolModels(configJson: string): string[] {
       || !Array.isArray(operations) || !operations.length
       || operations.some(op => typeof op !== "string")) throw forbidden();
     seen.add(modelKey);
-    if (operations.some(op => ["get","query","create","update","delete","file_read","file_upload"].includes(op) || isSemanticRelationOperation(op) || op.startsWith("action:"))) allowed.push(modelKey);
+    if (operations.some(op => ["get","query","create","update","delete","file_read","file_upload"].includes(op) || isContentOperation(op) || isSemanticRelationOperation(op) || op.startsWith("action:"))) allowed.push(modelKey);
   }
   return allowed.sort();
 }
@@ -140,6 +141,11 @@ export async function currentMcpOAuthQueryPolicy(
   const selected = new Set(queryModelKeys);
   const gettable = new Set(toolModelKeys);
 
+  const content=contentRouteOperation(method,path);
+  if(content){
+    if(!modelOperations[content.modelKey]?.includes(content.operation))throw forbidden();
+    return {serverId,queryModelKeys,toolModelKeys,modelOperations,personOperations};
+  }
   const relationOperation=oauthRelationOperation(method,path);
   if(relationOperation){
     // The verified exact source and target approval bindings are checked

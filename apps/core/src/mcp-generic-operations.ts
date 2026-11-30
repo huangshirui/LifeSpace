@@ -1,3 +1,4 @@
+import { isContentOperation, contentOperationAccess, type ContentOperation } from "./content-operations";
 // Current authorized operation catalog for protocol-neutral consumers.
 // Storage kind and source model are strictly Core-internal. The public DTO
 // contains no origin, provider, Person Directory identifier or route binding.
@@ -26,7 +27,7 @@ type AppEnv={Bindings:Bindings;Variables:Variables};
 type ContextApp=Context<AppEnv>;
 type Access="read"|"write";
 type Kind="native"|"external"|"person"|"action";
-type Operation="query"|"get"|"create"|"update"|"delete"|"file_read"|"file_upload"|SemanticRelationOperation|BatchProjectionOperation|`action:${string}`;
+type Operation=ContentOperation|"query"|"get"|"create"|"update"|"delete"|"file_read"|"file_upload"|SemanticRelationOperation|BatchProjectionOperation|`action:${string}`;
 type Contract={ contractId?:string; modelKey:string; display:string; operation:Operation;
   operationRef:string; inputSchema:Record<string,unknown>; title:string; description:string;
   requiredScopes:string[]; };
@@ -42,19 +43,22 @@ const version={type:"integer",minimum:1};
 function operationSchema(spaceId:string,op:Operation,data?:JsonSchema,recordId?:JsonSchema):JsonSchema {
   const properties:JsonSchema={spaceId:{type:"string",enum:[spaceId]}};
   const required=["spaceId"];
-  if(op==="get"||op==="update"||op==="delete"||op==="file_read"||op.startsWith("action:")) {
+  if(op==="get"||op==="update"||op==="delete"||op==="file_read"||op.startsWith("action:")||isContentOperation(op)) {
     properties.recordId=recordId??schemaString;
     required.push("recordId");
   }
+  if(op==="content_update"||op==="content_delete"||op==="content_file_read"){
+    properties.entryId={type:"string",pattern:"^cnt_[a-f0-9]{32}$"};required.push("entryId");
+  }
   let definitions:Record<string,unknown>|undefined;
-  if(op!=="get"){
+  if(op!=="get"&&op!=="content_file_read"){
     const wireData=structuredClone(data??{type:"object",additionalProperties:false});
     if(wireData.$defs && typeof wireData.$defs==="object"&&!Array.isArray(wireData.$defs)){
       definitions=wireData.$defs as Record<string,unknown>;
       delete wireData.$defs;
     }
     properties.data=wireData;
-    if(op!=="query")required.push("data");
+    if(op!=="query"&&op!=="content_list")required.push("data");
   }
   return {type:"object",additionalProperties:false,properties,required,
     ...(definitions?{$defs:definitions}:{})};
@@ -141,7 +145,7 @@ function projectionOptions(c:ContextApp):ProjectionOptions{
     ||params.getAll("includeBatch").length>1||(includeBatch!==null&&includeBatch!=="true")
     ||(mode!==null&&mode!=="delegation_request"&&mode!=="configuration")
     ||(modelKey!==null&&!MODEL.test(modelKey))
-    ||(operation!==null&&(!modelKey||!/^(query|get|create|update|delete|batch_create|batch_update|batch_delete|file_read|file_upload|relation_create|relation_get|relation_query|relation_delete|action:[a-z][a-z0-9_-]{0,62})$/u.test(operation))))
+    ||(operation!==null&&(!modelKey||!/^(query|get|create|update|delete|batch_create|batch_update|batch_delete|file_read|file_upload|content_list|content_create|content_update|content_delete|content_file_read|content_file_upload|relation_create|relation_get|relation_query|relation_delete|action:[a-z][a-z0-9_-]{0,62})$/u.test(operation))))
     throw new ApiError("INVALID_REQUEST","Invalid operation projection filter",400);
   return {eligibility:mode==="delegation_request",configuration:mode==="configuration",includeBatch:includeBatch==="true",...(modelKey?{filter:{modelKey,...(operation===null?{}:{operation})}}:{})};
 }
@@ -217,6 +221,7 @@ async function manifest(c:ContextApp,targetRef?:string,filter?:ProjectionFilter,
       else if(op==="file_upload"&&(
         external?await matches("external",key,op):nativeFileUploadFields(model.definition).length&&await matches("native",key,op)
       ))configured.push(op);
+      else if(!external&&isContentOperation(op)&&model.definition.capabilities?.content?.enabled===true&&await matches("native",key,op))configured.push(op);
       else if(!external&&op.startsWith("action:")&&await matches("action",key,op))configured.push(op);
     }
     if(!configured.length)continue;
@@ -227,7 +232,8 @@ async function manifest(c:ContextApp,targetRef?:string,filter?:ProjectionFilter,
     candidates.push({key,configured,model,bound,authority,semantic});
     const needed=new Set<Access>();
     for(const op of configured){
-      if(op==="query"||op==="get"||op==="file_read")needed.add("read");
+      if(isContentOperation(op))needed.add(contentOperationAccess(op));
+      else if(op==="query"||op==="get"||op==="file_read")needed.add("read");
       else if(validCrud(op)||op==="file_upload"||batchBaseOperation(op))needed.add("write");
       else{
         const action=semantic?.actions.find(a=>a.key===op.slice(7));
@@ -332,6 +338,28 @@ async function manifest(c:ContextApp,targetRef?:string,filter?:ProjectionFilter,
         const fieldKeys=nativeFileUploadFields(model.definition);
         if(write&&fieldKeys.length)await push("native",key,names(semantic.display.singular),op,
           fileUploadInputSchema(fieldKeys,false,nativeEncryptedFileFields(model.definition,true)));
+      }else if(isContentOperation(op)){
+        const access=contentOperationAccess(op);
+        if(!(access==="read"?read:write))continue;
+        if(metadataOnly||op==="content_file_read"){await push("native",key,names(semantic.display.singular),op,undefined,undefined,access);continue;}
+        const contract=await currentContract();
+        if(!contract.manifest.models.some(m=>m.key===key&&m.version===model.version&&m.schemaHash===model.schemaHash))continue;
+        const metadata=(contract.jsonSchema["x-lifespace-models"] as Record<string,Record<string,unknown>>)?.[key];
+        const defs=contract.jsonSchema.$defs as Record<string,JsonSchema>;
+        let schema:JsonSchema;
+        if(op==="content_file_upload"){
+          const uploadRef=metadata?.contentFileUploadSchema;
+          if(typeof uploadRef!=="string"||!uploadRef.startsWith("#/$defs/")||!defs?.[uploadRef.slice(8)])continue;
+          const begin=defs[uploadRef.slice(8)]!;
+          schema={oneOf:[{...begin,properties:{...(begin.properties as Record<string,unknown>),phase:{const:"begin"}},required:["phase","name","contentType","size"]},
+            {type:"object",additionalProperties:false,properties:{phase:{const:"complete"},uploadId:{type:"string",pattern:"^upl_[a-f0-9]{32}$"}},required:["phase","uploadId"]}]};
+        }else{
+          const property=op==="content_list"?"contentListQuerySchema":op==="content_create"?"contentCreateSchema":op==="content_update"?"contentUpdateSchema":"contentDeleteSchema";
+          const inputRef=metadata?.[property];
+          if(typeof inputRef!=="string"||!inputRef.startsWith("#/$defs/")||!defs?.[inputRef.slice(8)])continue;
+          schema={$ref:inputRef,$defs:{[inputRef.slice(8)]:structuredClone(defs[inputRef.slice(8)])}};
+        }
+        await push("native",key,names(semantic.display.singular),op,schema,undefined,access);
       }else if(batchBaseOperation(op)){
         if(!write)continue;
         const contract=await currentContract();
@@ -414,16 +442,20 @@ async function manifest(c:ContextApp,targetRef?:string,filter?:ProjectionFilter,
 function targetRequest(c:ContextApp,item:Entry,args:Record<string,unknown>) {
   const spaceId=c.req.param("spaceId");
   if(typeof spaceId!=="string"||!/^spc_[A-Za-z0-9_-]+$/u.test(spaceId))throw denied();
-  if(Object.keys(args).some(k=>!["spaceId","recordId","data"].includes(k))
-    ||args.spaceId!==spaceId)throw denied();
   const op=item.dto.operation;
+  const content=isContentOperation(op);
+  if(Object.keys(args).some(k=>!(content?["spaceId","recordId","entryId","data"]:["spaceId","recordId","data"]).includes(k))
+    ||args.spaceId!==spaceId)throw denied();
+  const entryRequired=op==="content_update"||op==="content_delete"||op==="content_file_read";
+  if(entryRequired?(typeof args.entryId!=="string"||!/^cnt_[a-f0-9]{32}$/u.test(args.entryId)):args.entryId!==undefined)throw denied();
   const refId=args.recordId;
-  if(["get","update","delete","file_read"].includes(op)||op.startsWith("action:")){
+  if(content||["get","update","delete","file_read"].includes(op)||op.startsWith("action:")){
     if(typeof refId!=="string"||!ID.test(refId))throw denied();
   }else if(refId!==undefined)throw denied();
   // Empty Query has the same meaning on all Core-owned model families.
-  const data=op==="query"&&args.data===undefined?{}:args.data;
-  if(op!=="get"&&(data===undefined||typeof data!=="object"||data===null||Array.isArray(data)))
+  const data=(op==="query"||op==="content_list")&&args.data===undefined?{}:args.data;
+  if(op==="content_file_read"&&args.data!==undefined)throw denied();
+  if(op!=="get"&&op!=="content_file_read"&&(data===undefined||typeof data!=="object"||data===null||Array.isArray(data)))
     throw new ApiError("INVALID_REQUEST","Operation requires an object payload",400);
   const base="/api/v1/spaces/"+encodeURIComponent(spaceId);
   let method="GET",path="";
@@ -445,7 +477,30 @@ function targetRequest(c:ContextApp,item:Entry,args:Record<string,unknown>) {
     }
   }else{
     const modelBase=base+"/models/"+encodeURIComponent(item.target)+"/records";
-    if(batchBaseOperation(op)){
+    if(content){
+      if(item.kind!=="native")throw denied();
+      const root=modelBase+"/"+encodeURIComponent(refId as string)+"/content";
+      const input=(data??{}) as Record<string,unknown>;
+      if(op==="content_list"){
+        if(Object.keys(input).some(k=>!["limit","cursor"].includes(k)))throw denied();
+        const q=new URLSearchParams();
+        if(input.limit!==undefined){if(!Number.isInteger(input.limit)||Number(input.limit)<1||Number(input.limit)>100)throw denied();q.set("limit",String(input.limit));}
+        if(input.cursor!==undefined){if(typeof input.cursor!=="string")throw denied();q.set("cursor",input.cursor);}
+        path=root+(q.size?"?"+q:"");
+      }else if(op==="content_create"){method="POST";path=root;body=data;}
+      else if(op==="content_update"||op==="content_delete"){method=op==="content_update"?"PATCH":"DELETE";path=root+"/"+encodeURIComponent(args.entryId as string);body=data;}
+      else if(op==="content_file_read"){method="POST";path=root+"/"+encodeURIComponent(args.entryId as string)+"/file-download";}
+      else if(op==="content_file_upload"){
+        method="POST";
+        if(input.phase==="begin"){
+          if(Object.keys(input).some(k=>!["phase","name","contentType","size"].includes(k)))throw denied();
+          const {phase,...payload}=input;path=root+"/file-uploads";body=payload;
+        }else if(input.phase==="complete"){
+          if(Object.keys(input).some(k=>!["phase","uploadId"].includes(k))||typeof input.uploadId!=="string"||!/^upl_[a-f0-9]{32}$/u.test(input.uploadId))throw denied();
+          path=root+"/file-uploads/"+encodeURIComponent(input.uploadId)+"/complete";
+        }else throw denied();
+      }
+    }else if(batchBaseOperation(op)){
       const selection=oauthBatchSelection(data);
       if(item.kind!=="native"||selection.modelKey!==item.target||selection.operation!==batchBaseOperation(op))throw denied();
       method="POST";path=base+"/models/batch";body=data;

@@ -232,3 +232,22 @@ describe("MCP Server direct configuration lifecycle", () => {
     expect(Number(schema?.value)).toBeGreaterThanOrEqual(78);
   });
 });
+
+describe("Content capability selection in MCP Server configuration",()=>{
+  it("only allows the six explicit operations for opted-in Native models",async()=>{
+    const {call}=await setup();
+    const db=(env as unknown as TestEnv).DB;
+    const suffix=crypto.randomUUID().replaceAll("-","");
+    const publisher:Principal={type:"service",id:"svc_"+suffix,clientId:"lifespace-platform-admin",tokenId:"tok_"+suffix,scopes:["models:manage"]};
+    const operations=["content_list","content_create","content_update","content_delete","content_file_read","content_file_upload"];
+    for(const enabled of [true,false]){
+      const modelKey="content_"+(enabled?"on":"off")+"_"+suffix.slice(0,10);
+      await publishModelDefinition({DB:db} as Bindings,publisher,{
+        definitionVersion:1,key:modelKey,display:{singular:"Sample",plural:"Samples"},fields:{name:{type:"string",required:true}},
+        access:["read","write"],capabilities:{content:{enabled}},
+      },"initial");
+      const result=await call("POST",root,{name:"Content options",configuration:{models:[{modelKey,operations}]}});
+      expect(result.status,JSON.stringify(await result.clone().json())).toBe(enabled?201:422);
+    }
+  });
+});
