@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const REQUEST = /^arq_[a-f0-9]{32}$/u;
-const labels = {get:"读取单条记录",query:"查询记录",file_read:"读取记录附件",file_upload:"上传附件（创建及完成上传会话）",create:"创建记录",update:"修改记录",delete:"删除记录",relation_create:"创建语义关系",relation_get:"读取语义关系",relation_query:"查询语义关系",relation_delete:"删除语义关系（不删除记录）"};
+const labels = {content_list:"查看补充内容",content_create:"添加补充内容",content_update:"修改补充内容",content_delete:"删除补充内容",content_file_read:"下载内容附件",content_file_upload:"上传内容附件",get:"读取单条记录",query:"查询记录",file_read:"读取记录附件",file_upload:"上传附件（创建及完成上传会话）",create:"创建记录",update:"修改记录",delete:"删除记录",relation_create:"创建语义关系",relation_get:"读取语义关系",relation_query:"查询语义关系",relation_delete:"删除语义关系（不删除记录）"};
 const id = new URL(location.href).searchParams.get("request_id");
 let csrf = "", busy = false, record = null;
 const chosenMode=()=>document.querySelector('input[name="delegation-mode"]:checked')?.value||"once";
@@ -8,7 +8,7 @@ const requestedOperations=()=>record?.operations??(record?[{modelKey:record.mode
 function updateLifetime(){
   const once=document.querySelector('input[name="delegation-mode"][value="once"]');
   const timed=document.querySelector('input[name="delegation-mode"][value="timed"]');
-  const upload=requestedOperations().some(item=>item.operation==="file_upload");
+  const upload=requestedOperations().some(item=>["file_upload","content_file_upload"].includes(item.operation));
   if(once){once.disabled=upload;if(upload&&once.checked&&timed)timed.checked=true;}
   const mode=chosenMode();
   $("duration").disabled=mode!=="timed";
@@ -75,7 +75,7 @@ async function init(){
 async function decide(approve){
   if(busy||!record||record.status!=="pending"||!csrf)return;
   const mode=chosenMode();
-  if(approve && requestedOperations().some(item=>item.operation==="file_upload") && mode==="once")return;
+  if(approve && requestedOperations().some(item=>["file_upload","content_file_upload"].includes(item.operation)) && mode==="once")return;
   if(approve && mode!=="once"){
     const detail=mode==="timed"?"在 "+$("duration").selectedOptions[0].textContent+" 内可重复执行"
       :"长期有效，直到你主动撤销";

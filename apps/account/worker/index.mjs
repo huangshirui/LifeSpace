@@ -510,7 +510,7 @@ export async function accountFetch(req, env) {
     if (!source?.ok) return fail(source?.status === 404 ? 404 : source?.status === 403 ? 403 : 503,
       "DELEGATION_REQUEST_UNAVAILABLE", "委托申请已失效或不属于当前用户");
     const preview = await data(source);
-    const validOps=["get","query","create","update","delete","file_read","file_upload","relation_create","relation_get","relation_query","relation_delete"];
+    const validOps=["get","query","create","update","delete","file_read","file_upload","content_list","content_create","content_update","content_delete","content_file_read","content_file_upload", "relation_create","relation_get","relation_query","relation_delete"];
     const composite=Array.isArray(preview?.operations);
     const operations=composite?preview.operations:null;
     if (!preview || preview.id !== requestId || !DELEGATION_REQUEST.test(preview.id)
@@ -660,7 +660,7 @@ export async function accountFetch(req, env) {
         || !safeText(item.name, 150) || !Array.isArray(item.access)
         || item.access.some((access) => !["read", "write", "manage"].includes(access))
         || !Array.isArray(item.operations) || item.operations.length > 7
-        || item.operations.some((op) => !["get", "query", "create", "update", "delete", "file_read", "file_upload"].includes(op)))) {
+        || item.operations.some((op) => !["get", "query", "create", "update", "delete", "file_read", "file_upload", "content_list","content_create","content_update","content_delete","content_file_read","content_file_upload"].includes(op)))) {
       return fail(502, "CORE_INVALID_RESPONSE", "权限投影格式无效");
     }
     const scopes = new Set(requestInfo.requestedScopes);
@@ -673,7 +673,7 @@ export async function accountFetch(req, env) {
         key: model.key, name: model.name,
         access: model.access.filter((operation) => scopes.has("resources:" + operation)),
         operations: model.operations.filter((operation) =>
-          scopes.has(["get", "query", "file_read"].includes(operation) ? "resources:read" : "resources:write")),
+          scopes.has(["get", "query", "file_read","content_list","content_file_read"].includes(operation) ? "resources:read" : "resources:write")),
       })).filter((model) => model.operations.length > 0),
       truncated: projection.truncated === true,
       requestedScopes: [...scopes],

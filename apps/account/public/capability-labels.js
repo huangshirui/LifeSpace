@@ -27,6 +27,7 @@ const operationNames = Object.freeze({
   query: "可查询",
   file_read: "可读取附件",
   file_upload: "可上传附件",
+  content_list:"查看补充内容",content_create:"添加补充内容",content_update:"修改补充内容",content_delete:"删除补充内容",content_file_read:"下载内容附件",content_file_upload:"上传内容附件",
   relation_create:"可创建语义关系",relation_get:"可读取语义关系",relation_query:"可查询语义关系",relation_delete:"可删除语义关系",
   create: "可创建",
   update: "可修改",
