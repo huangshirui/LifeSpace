@@ -151,6 +151,26 @@ function PublishDialog({ modelKey, external, onClose }: { modelKey?: string; ext
     return parsed as Record<string, unknown>;
   }
 
+  const contentDraft = useMemo(() => {
+    try {
+      const parsed = JSON.parse(source);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || parsed.origin === "external" || external) return null;
+      const caps = parsed.capabilities;
+      if (caps !== undefined && (!caps || typeof caps !== "object" || Array.isArray(caps))) return null;
+      const content = caps?.content;
+      if (content !== undefined && (!content || typeof content !== "object" || Array.isArray(content) || typeof content.enabled !== "boolean")) return null;
+      return { enabled: content?.enabled === true };
+    } catch { return null; }
+  }, [source, external]);
+
+  function toggleContent(enabled: boolean) {
+    if (!contentDraft) return;
+    const definition = parseDefinition();
+    const caps = (definition.capabilities ?? {}) as Record<string, unknown>;
+    setSource(JSON.stringify({ ...definition, capabilities: { ...caps, content: { enabled } } }, null, 2));
+    setValidation(undefined); setConfirmed(false); setBreakingConfirm("");
+  }
+
   async function validate() {
     setBusy(true); setError(undefined); setValidation(undefined); setConfirmed(false);
     try {
@@ -183,6 +203,10 @@ function PublishDialog({ modelKey, external, onClose }: { modelKey?: string; ext
     <div className="cp-dialog-body">
       {loading ? <div className="cp-loading">正在读取当前 Model Definition…</div> : <>
         <label className="cp-field"><span>Model Definition JSON</span><textarea className="cp-editor" spellCheck={false} value={source} onChange={(event) => { setSource(event.target.value); setValidation(undefined); setConfirmed(false); }} /></label>
+        {contentDraft && <label className="cp-confirm">
+          <input type="checkbox" checked={contentDraft.enabled} disabled={busy} onChange={(event) => toggleContent(event.target.checked)} />
+          <span><strong>Content · 补充内容</strong> — 支持文本、附件和链接。关闭仅停止访问，保留既有内容。此开关写入上方 Model Definition，须重新 Validate / Publish；MCP 暴露须另行配置。</span>
+        </label>}
         <div className="cp-row">
           <label className="cp-field cp-compact"><span>Compatibility</span><select value={compatibility} disabled={!modelKey} onChange={(event) => { setCompatibility(event.target.value as typeof compatibility); setBreakingConfirm(""); setConfirmed(false); }}>{!modelKey ? <option value="initial">initial</option> : <><option value="compatible">compatible</option><option value="breaking">breaking</option></>}</select></label>
           <div className="cp-validation-summary">

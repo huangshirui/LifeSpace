@@ -115,7 +115,12 @@ function obviousCompatibilityReasons(base: ModelDefinition, next: ModelDefinitio
     reasons.push("model access removed an existing access capability");
   }
 
-  if (!equal(base.capabilities, next.capabilities)) reasons.push("Capability configuration changed");
+  // Content opt-in adds child-resource operations only; it does not change existing
+  // record semantics. Removing enabled Content removes published routes and is breaking.
+  const { content: oldContent, ...oldCapabilities } = base.capabilities ?? {};
+  const { content: newContent, ...newCapabilities } = next.capabilities ?? {};
+  if (!equal(oldCapabilities, newCapabilities)) reasons.push("Capability configuration changed");
+  if (oldContent?.enabled === true && newContent?.enabled !== true) reasons.push("Content capability disabled");
   if (!equal(base.policies, next.policies)) reasons.push("Policy semantics changed");
 
   const oldActions = base.actions ?? {};
