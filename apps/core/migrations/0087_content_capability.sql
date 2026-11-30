@@ -128,9 +128,9 @@ BEGIN
     consumed_by_change_id=NEW.change_id
   WHERE id=NEW.delegation_id AND max_uses=1 AND consumed_at IS NULL AND revoked_at IS NULL
     AND (expires_at IS NULL OR julianday(expires_at)>julianday('now'));
-  SELECT CASE WHEN NOT EXISTS (
+  SELECT (CASE WHEN NOT EXISTS (
     SELECT 1 FROM delegations WHERE id=NEW.delegation_id AND max_uses=1 AND consumed_by_change_id=NEW.change_id
-  ) THEN RAISE(ABORT,'DELEGATION_SINGLE_USE_UNAVAILABLE') END;
+  ) THEN RAISE(ABORT,'DELEGATION_SINGLE_USE_UNAVAILABLE') END);
 END;
 
 UPDATE schema_metadata SET value='87' WHERE key='schema_version';

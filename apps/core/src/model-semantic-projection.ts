@@ -120,6 +120,7 @@ export type ModelSemanticCapabilityBindings = {
   calendar?: CalendarCapabilityDefinition;
   temporal?: TemporalCapabilityDefinition;
   checkIn?: import("./capability-definition").CheckInCapabilityDefinition;
+  content?: import("./capability-definition").ContentCapabilityDefinition;
 };
 
 export type ModelSemanticProjection = {
@@ -334,6 +335,7 @@ export function modelCapabilitySemanticFacts(model: PublishedModel): {
       ...(calendar ? { calendar: structuredClone(calendar) } : {}),
       ...(temporal ? { temporal: structuredClone(temporal) } : {}),
       ...(checkIn ? { checkIn: structuredClone(checkIn) } : {}),
+      ...(model.definition.capabilities?.content ? { content: structuredClone(model.definition.capabilities.content) } : {}),
       ...(model.definition.capabilities?.recurrence ? { recurrence: structuredClone(model.definition.capabilities.recurrence) } : {}),
     },
   };

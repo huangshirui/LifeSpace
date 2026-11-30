@@ -874,7 +874,11 @@ Model fields
 
 Capability names are closed in v1. An arbitrary model cannot invent a new capability name. Adding a new reusable Capability requires platform code covering validation, runtime semantics and deterministic contract generation.
 
-Current registered Capabilities include `temporal`, `calendar`, `recurrence`, and `checkIn`. The Check-in contract is detailed in [Check-in Capability](check-in-capability.md).
+Current registered Capabilities include `temporal`, `calendar`, `recurrence`, `checkIn`, and the development candidate `content`. The Check-in contract is detailed in [Check-in Capability](check-in-capability.md).
+
+### Content Capability / 补充内容（development candidate #672）
+
+Native Models may opt in with `capabilities.content = { "enabled": true }`. Absent or false disables Content. Existing business fields and parent Record versions are unchanged. Content entries are ordered child resources with independent version, soft deletion and Change attribution. Types: text (string), link (HTTP(S) URL object), file (parent-bound native File ID object). The parent Record is the Authority and Policy boundary. Disabling Content or soft-deleting the parent hides entries without destroying them. No External Models, nested content, independent search, or Content-specific client encryption in V1; sensitive data belongs in encrypted structured fields. Future encrypted Content requires a separate type. The model-specific generated contract exposes list/create/update/delete and file transfer only when enabled. MCP selection is a separate explicit configuration, not an automatic grant. See Issue #672 for implementation and release status.
 
 ### 14.1 Temporal Capability
 

@@ -7,6 +7,8 @@ import { getPublishedModel,publishModelDefinition } from "../src/model-registry"
 import { createCapabilityAwareResource } from "../src/capability-runtime";
 import { getGenericResource } from "../src/generic-resource";
 import { createContent,listContent,mutateContent } from "../src/content-capability";
+import { generateModelContract } from "../src/model-contract";
+import { projectModelSemanticFacts } from "../src/model-semantic-projection";
 
 const bindings=()=>({DB:(env as unknown as {DB:D1Database}).DB} as Bindings);
 const principal:Principal={type:"user",id:"usr_content_test",clientId:"app_test_runtime",scopes:["resources:read","resources:write"],tokenId:"tok_content_test"};
@@ -28,6 +30,26 @@ async function fixture(){
 }
 
 describe("Content storage and independent Change evidence",()=>{
+  it("projects all Content routes and schemas only for opted-in models",async()=>{
+    const {model}=await fixture();
+    const base="/api/v1/spaces/{spaceId}/models/"+model.key+"/records/{recordId}/content";
+    const enabled=await generateModelContract([model]);
+    const paths=enabled.openapi.paths as Record<string,Record<string,unknown>>;
+    expect(paths[base]?.get).toBeTruthy();
+    expect(paths[base]?.post).toBeTruthy();
+    expect(paths[base+"/{entryId}"]?.patch).toBeTruthy();
+    expect(paths[base+"/{entryId}"]?.delete).toBeTruthy();
+    expect(paths[base+"/file-uploads"]?.post).toBeTruthy();
+    expect(paths[base+"/file-uploads/{uploadId}/complete"]?.post).toBeTruthy();
+    expect(paths[base+"/{entryId}/file-download"]?.post).toBeTruthy();
+    expect(projectModelSemanticFacts(model).capabilityBindings.content).toEqual({enabled:true});
+    for(const content of [undefined,{enabled:false}]){
+      const disabled={...model,definition:{...model.definition,capabilities:content?{content}:{}}};
+      const contract=await generateModelContract([disabled]);
+      expect(Object.keys(contract.openapi.paths as object).some(p=>p.startsWith(base))).toBe(false);
+      expect(Object.keys(contract.jsonSchema.$defs as object).some(p=>p.endsWith("ContentEntry"))).toBe(false);
+    }
+  });
   it("creates, orders, pages, updates and deletes without changing the parent version",async()=>{
     const {e,model,resource,target}=await fixture();
     const b=await createContent(e,target,decision,{type:"text",value:"Second",sortOrder:20});
