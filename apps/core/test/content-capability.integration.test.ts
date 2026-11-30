@@ -5,8 +5,8 @@ import type { ModelAccessDecision } from "../src/model-authorization";
 import type { ModelDefinition } from "../src/model-definition";
 import { getPublishedModel,publishModelDefinition } from "../src/model-registry";
 import { createCapabilityAwareResource } from "../src/capability-runtime";
-import { getGenericResource } from "../src/generic-resource";
-import { createContent,listContent,mutateContent } from "../src/content-capability";
+import { getGenericResource, validateFileProjectionGroups } from "../src/generic-resource";
+import { createContent,listContent,mutateContent,contentDownloadFile } from "../src/content-capability";
 import { generateModelContract } from "../src/model-contract";
 import { projectModelSemanticFacts } from "../src/model-semantic-projection";
 
@@ -79,5 +79,46 @@ describe("Content storage and independent Change evidence",()=>{
     const other=await createCapabilityAwareResource(e,principal,target.spaceId,model,{name:"Other"});
     await expect(mutateContent(e,{...target,recordId:other.id,parentVersion:other.version},decision,a.id,{version:1,value:"B"})).rejects.toMatchObject({code:"RESOURCE_NOT_FOUND"});
     expect((await listContent(e,target,50)).items[0]?.value).toBe("A");
+  });
+});
+
+describe("Content lifecycle and parent-bound file integrity",()=>{
+  it("retains active Content on parent soft delete and restores visibility",async()=>{
+    const {e,target}=await fixture();
+    const a=await createContent(e,target,decision,{type:"text",value:"Retained"});
+    const now=new Date().toISOString();
+    await e.DB.prepare("UPDATE resource_records SET deleted_at=? WHERE id=?").bind(now,target.recordId).run();
+    expect((await listContent(e,target,50)).items).toHaveLength(0);
+    await expect(mutateContent(e,target,decision,a.id,{version:1,title:"Hidden"})).rejects.toMatchObject({code:"RESOURCE_NOT_FOUND"});
+    const persisted=await e.DB.prepare("SELECT deleted_at,version FROM content_entries WHERE id=?").bind(a.id).first();
+    expect(persisted).toEqual({deleted_at:null,version:1});
+    await e.DB.prepare("UPDATE resource_records SET deleted_at=NULL WHERE id=?").bind(target.recordId).run();
+    expect((await listContent(e,target,50)).items[0]).toMatchObject({id:a.id,value:"Retained",version:1});
+  });
+  it("accepts only completed uploads bound to the same parent, and protects active file references",async()=>{
+    const {e,target,model}=await fixture();
+    const now=new Date().toISOString(),fileId="fil_"+crypto.randomUUID().replaceAll("-",""),uploadId="upl_"+crypto.randomUUID().replaceAll("-","");
+    const objectKey="files/"+target.spaceId+"/"+fileId;
+    await e.DB.batch([
+      e.DB.prepare("INSERT INTO files(id,space_id,name,content_type,size_bytes,object_key,status,application_id,principal_type,principal_id,actor_type,actor_id,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)")
+        .bind(fileId,target.spaceId,"sample.txt","text/plain",5,objectKey,"ready",principal.clientId,"user",principal.id,"user",principal.id,now),
+      e.DB.prepare("INSERT INTO file_upload_sessions(id,space_id,model_key,field_key,record_id,destination,file_id,object_key,name,content_type,expected_size,status,application_id,principal_type,principal_id,actor_type,actor_id,expires_at,created_at,completed_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+        .bind(uploadId,target.spaceId,target.modelKey,"__content",target.recordId,"native",fileId,"uploads/native/"+target.spaceId+"/"+uploadId,"sample.txt","text/plain",5,"completed",principal.clientId,"user",principal.id,"user",principal.id,now,now,now),
+    ]);
+    const other=await createCapabilityAwareResource(e,principal,target.spaceId,model,{name:"Other"});
+    const otherTarget={...target,recordId:other.id,parentVersion:other.version};
+    await expect(createContent(e,otherTarget,decision,{type:"file",value:{fileId}})).rejects.toMatchObject({code:"CONTENT_FILE_UNAVAILABLE"});
+    const entry=await createContent(e,target,decision,{type:"file",value:{fileId}});
+    expect(entry.value).toMatchObject({fileId,name:"sample.txt",size:5});
+    expect(await contentDownloadFile(e,target,entry.id)).toMatchObject({id:fileId,object_key:objectKey});
+    await expect(contentDownloadFile(e,otherTarget,entry.id)).rejects.toMatchObject({code:"FILE_NOT_FOUND"});
+    const errors=await validateFileProjectionGroups(e,target.spaceId,[[{fieldKey:"attachment",fileId,ordinal:0}]]);
+    expect(errors[0]?.code).toBe("INVALID_FILE_REFERENCE");
+    await expect(e.DB.prepare("UPDATE files SET status='deleting' WHERE id=?").bind(fileId).run()).rejects.toThrow("CONTENT_FILE_IN_USE");
+    await e.DB.prepare("UPDATE resource_records SET deleted_at=? WHERE id=?").bind(now,target.recordId).run();
+    await expect(e.DB.prepare("UPDATE files SET status='deleting' WHERE id=?").bind(fileId).run()).rejects.toThrow("CONTENT_FILE_IN_USE");
+    await e.DB.prepare("UPDATE resource_records SET deleted_at=NULL WHERE id=?").bind(target.recordId).run();
+    await mutateContent(e,target,decision,entry.id,{version:1},true);
+    expect((await e.DB.prepare("UPDATE files SET status='deleting' WHERE id=?").bind(fileId).run()).meta.changes).toBe(1);
   });
 });
