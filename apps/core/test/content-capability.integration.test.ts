@@ -1,0 +1,61 @@
+import { env } from "cloudflare:workers";
+import { describe,expect,it } from "vitest";
+import type { Bindings,Principal } from "../src/env";
+import type { ModelAccessDecision } from "../src/model-authorization";
+import type { ModelDefinition } from "../src/model-definition";
+import { getPublishedModel,publishModelDefinition } from "../src/model-registry";
+import { createCapabilityAwareResource } from "../src/capability-runtime";
+import { getGenericResource } from "../src/generic-resource";
+import { createContent,listContent,mutateContent } from "../src/content-capability";
+
+const bindings=()=>({DB:(env as unknown as {DB:D1Database}).DB} as Bindings);
+const principal:Principal={type:"user",id:"usr_content_test",clientId:"app_test_runtime",scopes:["resources:read","resources:write"],tokenId:"tok_content_test"};
+const definition:ModelDefinition={
+  definitionVersion:1,key:"test_content_entry",display:{singular:"Content Test",plural:"Content Tests"},
+  fields:{name:{type:"string",required:true,maxLength:150}},
+  access:["read","write"],lifecycle:{optimisticConcurrency:true,softDelete:true},capabilities:{content:{enabled:true}},
+};
+const decision:ModelAccessDecision={principal,authority:{applicationId:principal.clientId,modelKey:definition.key,required:"write",catalogAccess:"write",spaceAuthority:"owner",delegationId:null,delegationChain:[],singleUseDelegationIds:[],singleUse:false},policyIdentity:{principalPersonId:null,actorPersonId:null}};
+
+async function fixture(){
+  const e=bindings(),spaceId="spc_"+crypto.randomUUID().replaceAll("-",""),now=new Date().toISOString();
+  await e.DB.prepare("INSERT INTO spaces(id,name,created_by_user_id,created_at,updated_at,timezone) VALUES(?,?,?,?,?,?)").bind(spaceId,"Content Test",principal.id,now,now,"UTC").run();
+  const publisher:Principal={type:"service",id:"svc_content_test",clientId:"lifespace-platform-admin",scopes:["models:manage"],tokenId:"tok_content_publish"};
+  const model=await getPublishedModel(e,definition.key)??await publishModelDefinition(e,publisher,definition,"initial");
+  const resource=await createCapabilityAwareResource(e,principal,spaceId,model,{name:"Parent"});
+  const target={spaceId,modelKey:model.key,recordId:resource.id,parentVersion:resource.version};
+  return {e,model,resource,target};
+}
+
+describe("Content storage and independent Change evidence",()=>{
+  it("creates, orders, pages, updates and deletes without changing the parent version",async()=>{
+    const {e,model,resource,target}=await fixture();
+    const b=await createContent(e,target,decision,{type:"text",value:"Second",sortOrder:20});
+    const a=await createContent(e,target,decision,{type:"link",value:{url:"https://example.com"},sortOrder:10});
+    const first=await listContent(e,target,1);
+    expect(first.items.map(x=>x.id)).toEqual([a.id]);
+    expect(first.nextCursor).toBeTruthy();
+    expect((await listContent(e,target,1,first.nextCursor!)).items.map(x=>x.id)).toEqual([b.id]);
+    const updated=await mutateContent(e,target,decision,b.id,{version:1,title:"Updated",sortOrder:0});
+    expect(updated).toMatchObject({id:b.id,version:2,title:"Updated"});
+    await expect(mutateContent(e,target,decision,b.id,{version:1,title:"Stale"})).rejects.toMatchObject({code:"VERSION_CONFLICT"});
+    await mutateContent(e,target,decision,b.id,{version:2},true);
+    expect((await listContent(e,target,50)).items.map(x=>x.id)).toEqual([a.id]);
+    expect((await getGenericResource(e,target.spaceId,model,resource.id))?.version).toBe(resource.version);
+    const audit=await e.DB.prepare("SELECT operation,version_after,principal_id,actor_id,application_id FROM content_entry_changes WHERE content_entry_id=? ORDER BY version_after").bind(b.id).all();
+    expect(audit.results).toEqual(["create","update","delete"].map((operation,i)=>({operation,version_after:i+1,principal_id:principal.id,actor_id:principal.id,application_id:principal.clientId})));
+  });
+  it("does not allow a Content write using a stale parent version",async()=>{
+    const {e,target}=await fixture();
+    await expect(createContent(e,{...target,parentVersion:target.parentVersion+1},decision,{type:"text",value:"Stale"})).rejects.toMatchObject({code:"VERSION_CONFLICT"});
+    expect((await listContent(e,target,50)).items).toHaveLength(0);
+  });
+  it("rejects unbound File identifiers and cross-parent entry mutations",async()=>{
+    const {e,target,model}=await fixture();
+    await expect(createContent(e,target,decision,{type:"file",value:{fileId:"fil_"+"0".repeat(32)}})).rejects.toMatchObject({code:"CONTENT_FILE_UNAVAILABLE"});
+    const a=await createContent(e,target,decision,{type:"text",value:"A"});
+    const other=await createCapabilityAwareResource(e,principal,target.spaceId,model,{name:"Other"});
+    await expect(mutateContent(e,{...target,recordId:other.id,parentVersion:other.version},decision,a.id,{version:1,value:"B"})).rejects.toMatchObject({code:"RESOURCE_NOT_FOUND"});
+    expect((await listContent(e,target,50)).items[0]?.value).toBe("A");
+  });
+});
