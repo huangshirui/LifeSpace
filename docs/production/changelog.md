@@ -2,6 +2,15 @@
 
 本文件只记录**已经成功发布到 production** 的变化。开发中、staging、PR 或 main 上的变化不得提前写成 production changelog。
 
+## 2026-11-29 (UTC+8) — OAuth MCP Native Batch / 批量写入 #665
+
+- **Verified releases:** [Platform #46276594641](https://github.com/huangshirui/LifeSpace/actions/runs/46276594641) at `1ca3e04c479d81c9330ad2692e3a177aaa662a96`; [private MCP Adapter #46278461236](https://github.com/huangshirui/lifespace-adapters/actions/runs/46278461236) at `5639fdd387fc5e8237bb2a43d207a6408628e2fa`; exact Staging [#46270242200](https://github.com/huangshirui/LifeSpace/actions/runs/46270242200) and [#46271515304](https://github.com/huangshirui/lifespace-adapters/actions/runs/46271515304) successful. Production APAC, HTTP/schema/isolation, Model Admin service authentication and Adapter isolation/credential gate passed.
+- **Versions:** Core 0.59.0/schema86, Identity 0.19.0/schema20, active Model Contract `mct_e915b2c08bb199005f1fd438d3d3f41a98fa6cd148ea0a58c0cccf82e75b35a1` (19 models, no semantic model republished). No new migration for #665.
+- **Added:** native homogeneous OAuth MCP model batch create/update/delete, 1–20 items, default atomic ChangeSet or optional non-atomic Bulk; Core-owned runtime and current exact authority, no adapter loop or new grants. Multi-item represented execution requires matching repeatable base approval; trusted bearer, mixed operations/models, External/Person and semantic relations excluded.
+- **Acceptance and limits:** synthetic Staging direct Agent 20/20 create, update, delete, atomic conflict/rollback and partial success verified, cleanup readback empty. 2026-11-30 Owner confirmed Production acceptance. This records owner signoff, not independent evidence of every represented-user negative-path scenario; detailed OAuth/Delegation security acceptance remains tracked in #499. No separate Account/Console release needed for #665. Intervening historical release documentation reconciliation tracked in [#670](https://github.com/huangshirui/LifeSpace/issues/670).
+
+---
+
 ## 2026-11-14 (UTC+8) — Activity v3、CIMD freshness、Person Consent / OAuth 生产恢复
 
 - **Verified releases:** Platform [#43595262721](https://github.com/huangshirui/LifeSpace/actions/runs/43595262721) at `542c0b052b7fbc620eab05e0e84c4254fca02149`, then Platform [#43605536269](https://github.com/huangshirui/LifeSpace/actions/runs/43605536269) and Account [#43606678174](https://github.com/huangshirui/LifeSpace/actions/runs/43606678174) at `95c3fb5d4d40a88cf68f9e32a65aedb9c4dfa159`; exact-candidate Staging [#43603770149](https://github.com/huangshirui/LifeSpace/actions/runs/43603770149) / [#43605033109](https://github.com/huangshirui/LifeSpace/actions/runs/43605033109), APAC and Production gates successful.

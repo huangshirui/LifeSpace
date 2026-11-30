@@ -6,20 +6,24 @@
 
 ## Production baseline
 
-- Release date: **2026-11-14 (UTC+8)**
-- Deployed release SHA: `95c3fb5d4d40a88cf68f9e32a65aedb9c4dfa159`
-- Production workflow: **[Deploy LifeSpace platform production #43605536269](https://github.com/huangshirui/LifeSpace/actions/runs/43605536269)** ✅
-- Changes since #43530179347: Activity v3 / schema79 (#579), Identity CIMD bounded freshness / schema19 (#582/#584), private Adapter Resource Secret recovery (#586), Person Consent preview (#587). Existing security maintenance retained.
-- Production Core: `https://core.aisr.online` — Kernel `0.54.0`, schema `79`
-- Production Identity: `https://auth.aisr.online` — contract `0.19.0`, schema `19`
-- Active Model Contract: `mct_143d1f71246161628208ae657ef4a73b1c20fe4714384bc2e2e22d886fda1b56`
-- Active ordinary models (19): Task v10, Wish v10, Day Record v7, Event v8, Person Group v2, Anniversary v2, Activity v3, Goal v3, Person Profile v2, Habit v3, Football Match v1, Football Performance v1, Health Assessment v1, Health Concern v1, Health Document v1, Health Event v1, Health Metric v1, Health Observation v1, Health Regimen v1.
-- Independent rollouts: [Console #43533673820](https://github.com/huangshirui/LifeSpace/actions/runs/43533673820) and [Account #43606678174](https://github.com/huangshirui/LifeSpace/actions/runs/43606678174), Console `533321d`, Account `95c3fb5d`; [private MCP Adapter #43362441505](https://github.com/huangshirui/lifespace-adapters/actions/runs/43362441505), `cc1573600a919cc435298be5be5d0f547dcb2fe7`.
-- Release confidence: **exact release-bound production deployment evidence**; real Production ChatGPT CIMD Consent, Discovery, Person preview and read-only MCP calls verified on 2026-11-15, including cold-cache reconnect and old authorization revocation; intermittent upstream HTTP 403 remains #580. Broader write/Delegation and negative replay acceptance remain separate.
+- Release date: **2026-11-29 (UTC+8)**
+- Deployed release SHA: `1ca3e04c479d81c9330ad2692e3a177aaa662a96`
+- Production workflow: **[Platform #46276594641](https://github.com/huangshirui/LifeSpace/actions/runs/46276594641)** ✅
+- Production Core: Kernel `0.59.0`, schema `86`; Identity contract `0.19.0`, schema `20`.
+- Active Model Contract: `mct_e915b2c08bb199005f1fd438d3d3f41a98fa6cd148ea0a58c0cccf82e75b35a1`; 19 ordinary models verified; no semantic model republished in this run.
+- Independent rollouts: [Console #45943138606](https://github.com/huangshirui/LifeSpace/actions/runs/45943138606), `c744608`; [Account #46268834005](https://github.com/huangshirui/LifeSpace/actions/runs/46268834005), `7268db2`; [private MCP Adapter #46278461236](https://github.com/huangshirui/lifespace-adapters/actions/runs/46278461236), `5639fdd387fc5e8237bb2a43d207a6408628e2fa`.
+- Release confidence: exact candidate production deployment, APAC gate, live HTTP/schema, isolation, service authentication and Model Contract verified; new Batch live business testing is Staging-only (Agent Direct). Owner confirmed Production acceptance on 2026-11-30; detailed independent represented-user negative-path acceptance remains tracked in #499.
+- Documentation coverage: this updates the latest verified baseline and #665. Intervening releases since 2026-11-14 and older per-feature claims require reconciliation in [#670](https://github.com/huangshirui/LifeSpace/issues/670); historical evidence below is not a claim of latest-release E2E.
 
 > 本页与成功的 production workflow 精确绑定。main、PR 或 staging 中的能力不能自动视为 Production；已部署也不等于已完成所有真实业务场景验收。
 
-### 2026-11-14 · 最新生产能力与已知限制
+### 2026-11-29 · OAuth MCP Native Batch / 批量写入（#665）
+
+- ✅ Production deployment: Core canonical OAuth operation projection v0.8 and private Adapter expose model-specific `batch_create`, `batch_update`, `batch_delete` for eligible Native models, 1–20 homogeneous items per call. Reuses Core `/models/batch`; default atomic consistency and ChangeSet; `atomicConsistency=false` preserves independent Bulk results. No new write engine, per-item Adapter HTTP loop, schema migration or new grant.
+- Exact model/operation, Space, OAuth scope (read + write), current server config and policy apply; Agent Direct and represented User remain separate. Represented execution uses the matching base create/update/delete Delegation; multi-item requires repeatable authority, including ancestor constraints. No mixed-model/operation, semantic-relation, External/Person or trusted bearer batch exposure in this OAuth release.
+- Staging evidence: after refreshing client discovery, six Activity/Anniversary tools appeared; synthetic Activity 20/20 create, update and delete, stale-version atomic rejection and unchanged first record, non-atomic partial success, Agent attribution and empty query after cleanup. 2026-11-30 Owner confirmed Production acceptance. This records owner signoff, not independent evidence of every represented-user negative-path scenario; detailed OAuth/Delegation security acceptance remains tracked in #499.
+
+### 2026-11-14 · 历史生产能力与已知限制
 
 - Activity v3: explicit `planned/active/completed/cancelled` lifecycle, default active, guarded start/complete/cancel/reopen/reset actions; dates and relationships unchanged. Legacy records backfilled active provisionally; not historical completion evidence.
 - CIMD: cache only validated explicitly public metadata during HTTP freshness (maximum five minutes); local client/policy and authority checked live; response cookies not retained. DCR/static approval rechecks active registration and exact callback. Cold-cache ChatGPT metadata requests still returned 403 in real production; #580 remains open. No stale fallback.
