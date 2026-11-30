@@ -38,6 +38,7 @@ import { registerSpaceAvatarRoutes } from "./space-avatars";
 import { registerGrantRoutes } from "./grants";
 import { registerModelAccessCeilingRoutes } from "./model-access-ceiling-routes";
 import { registerFileRoutes } from "./file-routes";
+import { registerContentRoutes } from "./content-routes";
 import { logPerformanceTiming, startPerformanceTiming } from "./performance-timing";
 import { CORE_KERNEL_CONTRACT_VERSION } from "./kernel-contract";
 
@@ -53,6 +54,8 @@ async function schemaVersion(env: Bindings) {
 function knownDatabaseApiError(error: unknown): ApiError | null {
   if (isRecordIdentityConflict(error)) return recordIdentityConflict();
   const message = error instanceof Error ? error.message : String(error);
+  if (message.includes("CONTENT_FILE_IN_USE")) return new ApiError("FILE_IN_USE","Detach Content file before deletion",409);
+  if (message.includes("CONTENT_FILE_RESERVED")) return new ApiError("INVALID_FILE_REFERENCE","Content files cannot be attached to structured fields",400);
   if (message.includes("SEMANTIC_RELATION_ENDPOINT_UNAVAILABLE")) {
     return new ApiError("RESOURCE_NOT_FOUND", "Resource not found", 404);
   }
@@ -116,6 +119,7 @@ export function createApp() {
   app.use("/api/v1/platform-admin/*", authenticate());
   registerSpaceAvatarRoutes(app);
   registerFileRoutes(app);
+  registerContentRoutes(app);
   registerGrantRoutes(app);
   registerModelAccessCeilingRoutes(app);
   registerSpaceLifecycleRoutes(app);
