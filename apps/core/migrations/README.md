@@ -90,3 +90,8 @@ Additive, empty tables for the wrapped Space DEK and metadata-only revision audi
 ## 0086 Native File encryption (development candidate)
 
 Add nullable immutable encryption key version to files and upload sessions. NULL is existing plaintext. Original metadata stays in existing columns; transfer MIME and size are derived from the candidate binary format. No file backfill or External change. Apply only with complete reviewed release.
+
+
+## 0087 Content capability foundation (development candidate, #672)
+
+Additive, empty ContentEntry, Change and Delegation evidence storage for optional Native Model Content. No baseline definition, existing record, parent version or File is changed. Parent ownership and file upload binding are guarded; retain active file references when the parent is soft-deleted or Content disabled. V1 types are plaintext text/file/link; encrypted content is a future separate type. This foundation alone is not a usable capability: do not deploy or publish enabled models until REST, authority, generated contracts, Console/MCP and integration acceptance are complete. Apply migration before the reviewed consuming Worker, and retain the tables on rollback.
