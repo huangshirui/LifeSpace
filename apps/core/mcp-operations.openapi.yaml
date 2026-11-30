@@ -70,7 +70,7 @@ paths:
           in: query
           required: false
           description: Requires modelKey; exact operation, not an authority claim.
-          schema: { type: string, pattern: '^(query|get|create|update|delete|batch_create|batch_update|batch_delete|file_read|file_upload|relation_create|relation_get|relation_query|relation_delete|action:[a-z][a-z0-9_-]{0,62})$' }
+          schema: { type: string, pattern: '^(query|get|create|update|delete|batch_create|batch_update|batch_delete|file_read|file_upload|content_list|content_create|content_update|content_delete|content_file_read|content_file_upload|relation_create|relation_get|relation_query|relation_delete|action:[a-z][a-z0-9_-]{0,62})$' }
         - name: includeBatch
           in: query
           required: false
@@ -397,7 +397,7 @@ components:
       required: [modelKey, operation, requiredScopes]
       properties:
         modelKey: { type: string, pattern: '^[a-z][a-z0-9_]{1,62}$' }
-        operation: { type: string, pattern: '^(query|get|create|update|delete|file_read|file_upload|relation_create|relation_get|relation_query|relation_delete|action:[a-z][a-z0-9_-]{0,62})$' }
+        operation: { type: string, pattern: '^(query|get|create|update|delete|file_read|file_upload|content_list|content_create|content_update|content_delete|content_file_read|content_file_upload|relation_create|relation_get|relation_query|relation_delete|action:[a-z][a-z0-9_-]{0,62})$' }
         requiredScopes:
           type: array
           minItems: 1
@@ -414,7 +414,7 @@ components:
         display: { type: string, minLength: 1 }
         operation:
           type: string
-          pattern: '^(query|get|create|update|delete|batch_create|batch_update|batch_delete|file_read|file_upload|relation_create|relation_get|relation_query|relation_delete|action:[a-z][a-z0-9_-]{0,62})$'
+          pattern: '^(query|get|create|update|delete|batch_create|batch_update|batch_delete|file_read|file_upload|content_list|content_create|content_update|content_delete|content_file_read|content_file_upload|relation_create|relation_get|relation_query|relation_delete|action:[a-z][a-z0-9_-]{0,62})$'
         operationRef: { type: string, pattern: '^op_[a-f0-9]{64}$' }
         requiredScopes:
           type: array

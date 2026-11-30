@@ -14,12 +14,14 @@ type Model = { key: string; version: number; definition: {
   display?: { singular?: string }; access?: string[]; actions?: Record<string, { access?: string }>;
   origin?: string; fields?: Record<string, { type?: string; readOnly?: boolean }>;
   semanticRelations?: { outgoing?: string[] };
+  capabilities?: { content?: { enabled?: boolean } };
 } };
 type Envelope<T> = { data?: T; error?: { code?: string; message?: string } };
 const personOps = ["list", "get", "create", "update", "delete"] as const;
 const labels: Record<string,string> = {
   list: "查询列表", get: "读取详情", query: "查询", create: "创建",
   update: "更新", delete: "删除", file_read: "读取附件", file_upload: "上传附件",
+  content_list:"查看补充内容",content_create:"添加补充内容",content_update:"修改补充内容",content_delete:"删除补充内容",content_file_read:"下载内容附件",content_file_upload:"上传内容附件",
   relation_create:"创建语义关系",relation_get:"读取语义关系",relation_query:"查询语义关系",relation_delete:"删除语义关系",
 };
 const blank = (): Configuration => ({ models: [], resources: [] });
@@ -46,6 +48,7 @@ function allowedOperations(model?: Model) {
   const values: string[] = [];
   if (access.includes("read")) {
     values.push("query", "get");
+    if(model.definition.origin!=="external"&&model.definition.capabilities?.content?.enabled===true)values.push("content_list","content_file_read");
     if(model.definition.semanticRelations?.outgoing?.length) values.push("relation_get","relation_query");
     // External file fields are Space/Provider-bound, not declared in the global Model Registry.
     // Core resolves current Provider field capability when projecting/executing the operation.
@@ -53,6 +56,7 @@ function allowedOperations(model?: Model) {
   }
   if (access.includes("write")) {
     values.push("create", "update", "delete");
+    if(model.definition.origin!=="external"&&model.definition.capabilities?.content?.enabled===true)values.push("content_create","content_update","content_delete","content_file_upload");
     if(model.definition.semanticRelations?.outgoing?.length) values.push("relation_create","relation_delete");
     // Provider upload.supported is independent of ordinary field writability (e.g. Notion Files).
     if (model.definition.origin === "external" || Object.values(model.definition.fields ?? {}).some(field => field.readOnly !== true && (field.type === "file" || field.type === "file_list"))) values.push("file_upload");

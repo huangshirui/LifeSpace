@@ -1,3 +1,4 @@
+import { CONTENT_OPERATIONS, isContentOperation, contentOperationAccess, contentRouteOperation, type ContentOperation } from "./content-operations";
 import type { Hono } from "hono";
 import { nativeFileReadFields, nativeFileUploadFields, externalFileUploadFields, externalFileReadFields } from "./file-read-fields";
 import type { Bindings, Principal, Variables } from "./env";
@@ -13,7 +14,7 @@ import { delegationIssueStatements, delegationIssueDtos, prepareDelegationIssues
 // This is a transport-specific pending-approval bridge, NOT a second
 // Delegation authority. Trusted in-app / WeCom arq_* routes are untouched.
 type App = Hono<{ Bindings: Bindings; Variables: Variables }>;
-type Op = "get" | "query" | "create" | "update" | "delete" | "file_read" | "file_upload" | SemanticRelationOperation | `action:${string}`;
+type Op = ContentOperation | "get" | "query" | "create" | "update" | "delete" | "file_read" | "file_upload" | SemanticRelationOperation | `action:${string}`;
 type Access = "read" | "write";
 type BoundOperation = {modelKey:string; operation:Op; requestedAccess?:Access};
 type Binding = {
@@ -44,7 +45,7 @@ const MODEL = /^[a-z][a-z0-9_]{1,62}$/u;
 const PERSON_MODEL = "person";
 const PERSON_TARGET = "person_directory";
 const delegationTarget = (modelKey: string) => modelKey === PERSON_MODEL ? PERSON_TARGET : modelKey;
-const OPS = new Set<string>(["get","query","create","update","delete","file_read","file_upload",...SEMANTIC_RELATION_OPERATIONS]);
+const OPS = new Set<string>(["get","query","create","update","delete","file_read","file_upload",...SEMANTIC_RELATION_OPERATIONS,...CONTENT_OPERATIONS]);
 const ACTION = /^action:([a-z][a-z0-9_-]{0,62})$/u;
 const validOp = (value: unknown): value is Op => typeof value === "string"
   && (OPS.has(value) || ACTION.test(value));
@@ -76,6 +77,7 @@ const fail = () => new ApiError("OAUTH_DELEGATION_NOT_FOUND", "Delegation reques
 const statusOf = (row: RequestRow) => row.transition_status ||
   (Date.parse(row.expires_at) <= Date.now() ? "expired" : "pending");
 const accessOf = (operation: Op, actual?: Access): Access => {
+  if(isContentOperation(operation))return contentOperationAccess(operation);
   if(isSemanticRelationOperation(operation))return semanticRelationOperationAccess(operation);
   if (ACTION.test(operation)) {
     if (actual !== "read" && actual !== "write") throw fail();
@@ -129,7 +131,7 @@ async function serverOperation(env: Bindings, resource: string, spaceId: string,
   // Person is exposed as an ordinary consumer-facing "person" model, but
   // the exact Kernel target and current Grant stay Core-private.
   if (modelKey === PERSON_MODEL) {
-    if (ACTION.test(operation) || operation === "file_read" || operation === "file_upload" || isSemanticRelationOperation(operation)) throw fail();
+    if (isContentOperation(operation) || ACTION.test(operation) || operation === "file_read" || operation === "file_upload" || isSemanticRelationOperation(operation)) throw fail();
     const resources = (config as {resources?: unknown}).resources;
     if (!Array.isArray(resources)) throw fail();
     const person = resources.find(r => r && typeof r === "object" && !Array.isArray(r)
@@ -150,6 +152,11 @@ async function serverOperation(env: Bindings, resource: string, spaceId: string,
   if (!cache.models.has(modelKey)) cache.models.set(modelKey,await getRuntimeModel(env,modelKey));
   const model=cache.models.get(modelKey);
   if (!model) throw fail();
+  if(isContentOperation(operation)){
+    const required=contentOperationAccess(operation);
+    if(model.definition.origin==="external"||model.definition.capabilities?.content?.enabled!==true||!model.definition.access.includes(required))throw fail();
+    return required;
+  }
   if(isSemanticRelationOperation(operation)){
     const required=semanticRelationOperationAccess(operation);
     if(!model.definition.semanticRelations?.outgoing?.length || !model.definition.access.includes(required))throw fail();
@@ -378,7 +385,8 @@ export async function requireOAuthMcpDelegatedOperation(
   }
   const prefix="/api/v1/spaces/" + x.spaceId + "/models/" + selected.modelKey + "/records";
   const action=ACTION.exec(op);
-  const valid = action
+  const content=contentRouteOperation(method,path);
+  const valid = isContentOperation(op)?content?.spaceId===x.spaceId&&content.modelKey===selected.modelKey&&content.operation===op : action
     ? method==="POST" && path.startsWith(prefix+"/")
       && /^rec_[A-Za-z0-9_-]+$/u.test(path.slice(prefix.length+1).split("/")[0])
       && path === prefix+"/"+path.slice(prefix.length+1).split("/")[0]+"/actions/"+action[1]
@@ -548,7 +556,7 @@ export function registerOAuthDelegationRoutes(app: App): void {
     // The authenticated Account User chooses the lifetime, never the OAuth Agent.
     // Legacy "{}" approvals retain the safe once-only default.
     const lifetime=isApprove ? approvalLifetime(body,new Date()) : null;
-    if (isApprove && requestedOperations(loaded.binding).some(op=>op.operation==="file_upload")
+    if (isApprove && requestedOperations(loaded.binding).some(op=>op.operation==="file_upload"||op.operation==="content_file_upload")
       && lifetime?.mode==="once") {
       throw new ApiError("FILE_UPLOAD_SINGLE_USE_UNSUPPORTED","Multi-step upload requires timed or until-revoked Delegation",422);
     }

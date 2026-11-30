@@ -1,3 +1,4 @@
+import { isContentOperation, contentOperationAccess } from "./content-operations";
 import type { Hono } from "hono";
 import { nativeFileReadFields, nativeFileUploadFields } from "./file-read-fields";
 import type { Bindings, Variables } from "./env";
@@ -237,7 +238,7 @@ export function registerOAuthConsentRoutes(app: App): void {
         || exposed.has(modelKey)) {
         throw new ApiError("OAUTH_SELECTION_DENIED", "MCP Server configuration is invalid", 403);
       }
-      exposed.set(modelKey, operations.filter(op => ["get", "query", "create", "update", "delete", "file_read", "file_upload"].includes(op)));
+      exposed.set(modelKey, operations.filter(op => isContentOperation(op)||["get", "query", "create", "update", "delete", "file_read", "file_upload"].includes(op)));
     }
     const eligible = await candidates(c.env, spaceId);
     if (!eligible.some((r) => r.applicationId === appId && r.agentId === agentId)) {
@@ -275,13 +276,14 @@ export function registerOAuthConsentRoutes(app: App): void {
     const visible = visibleModelAccess(direct, published, modelAccess, null, agentGrants);
     const selected = visible.flatMap(({ model, access }) => {
       const operations = (exposed.get(model.key) ?? []).filter(op =>
+        isContentOperation(op)?model.definition.origin!=="external"&&model.definition.capabilities?.content?.enabled===true&&access.includes(contentOperationAccess(op)):
         op === "file_read" ? access.includes("read") && nativeFileReadFields(model.definition).length > 0
           : op === "file_upload" ? access.includes("write") && nativeFileUploadFields(model.definition).length > 0
           : ["get", "query"].includes(op) ? access.includes("read") : access.includes("write"));
       if (!operations.length) return [];
       return [{
         key: model.key, name: model.definition.display.singular, operations,
-        access: [...new Set(operations.map(op => ["get", "query", "file_read"].includes(op) ? "read" : "write"))],
+        access: [...new Set(operations.map(op => isContentOperation(op)?contentOperationAccess(op):["get", "query", "file_read"].includes(op) ? "read" : "write"))],
       }];
     });
     const person = await projectPersonAuthorityOperations(c.env, direct, spaceId, personOperations);

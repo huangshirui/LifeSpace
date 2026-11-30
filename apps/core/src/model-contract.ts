@@ -1283,6 +1283,7 @@ function jsonSchemaBundle(models: PublishedModel[]): JsonSchema {
         contentUpdateSchema: "#/$defs/" + prefix + "ContentUpdateRequest",
         contentDeleteSchema: "#/$defs/" + prefix + "ContentDeleteRequest",
         contentEntrySchema: "#/$defs/" + prefix + "ContentEntry",
+        contentFileUploadSchema: "#/$defs/" + prefix + "ContentFileUploadRequest",
       } : {}),
     };
   }

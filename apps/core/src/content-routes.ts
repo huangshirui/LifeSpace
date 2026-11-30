@@ -40,16 +40,16 @@ export function registerContentRoutes(app:Hono<AppEnv>){
   });
   app.patch(base+"/:entryId",async c=>{
     const {target,decision}=await authorize(c,"write");
-    return c.json(success(await mutateContent(c.env,target,decision,c.req.param("entryId"),await body(c))),200,{"Cache-Control":"no-store"});
+    return c.json(success(await mutateContent(c.env,target,decision,c.req.param("entryId")!,await body(c))),200,{"Cache-Control":"no-store"});
   });
   app.delete(base+"/:entryId",async c=>{
     const {target,decision}=await authorize(c,"write");
-    await mutateContent(c.env,target,decision,c.req.param("entryId"),await body(c),true);
+    await mutateContent(c.env,target,decision,c.req.param("entryId")!,await body(c),true);
     return c.body(null,204);
   });
   app.post(base+"/:entryId/file-download",async c=>{
     const {target,decision}=await authorize(c,"read");
-    const row=await contentDownloadFile(c.env,target,c.req.param("entryId"));
+    const row=await contentDownloadFile(c.env,target,c.req.param("entryId")!);
     const url=await presignR2Object(c.env,row.object_key,"GET",300);
     await consumeSingleUseRead(c.env,decision);
     return c.json(success({id:row.id,name:row.name,contentType:row.content_type,size:row.size_bytes,createdAt:row.created_at,url,expiresAt:new Date(Date.now()+300000).toISOString()}),200,{"Cache-Control":"no-store"});
