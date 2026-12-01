@@ -525,3 +525,8 @@ Direct OAuth Agent authority and represented User authority remain distinct. Bot
 ## Content capability candidate (not deployed)
 
 Core Kernel candidate 0.60.0, Generic Operations 0.9.0 and Platform Admin 0.13.0. Native Model opt-in publishes per-Model Content routes and schemas via immutable model contracts; six Content operation selectors are additive to the existing Generic Operations / MCP Server configuration contracts. Existing Server selections are not expanded by default. Production versions remain as recorded in the deployed capability guide.
+
+
+## Kernel 0.61.0 candidate · Native entity reference query (#674)
+
+Native `entity_ref` fields can opt in to Canonical Query `contains` with a closed tagged Person/Record operand. The Runtime Query target descriptor exposes `valueType: entity_ref` and `operators: [contains]`; generated per-model contracts expose the operand only where the field is filterable. Existing GET filters and historical immutable revisions remain unchanged. Task adds `subject` to its filterable list in an additive Model Registry revision (schema 89); existing subject values and relations are retained. Source read authorization is unchanged; target retrieval is independently authorized. Not a Production release claim.

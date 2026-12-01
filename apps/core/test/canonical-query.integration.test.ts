@@ -147,6 +147,29 @@ async function temporalRangeFixture() {
 }
 
 describe("Canonical Typed Query", () => {
+  it("matches complete entity_ref identities on Task.subject using native relation projections", async () => {
+    const { spaceId, personA, personB, model, weekA } = await taskFixture();
+    const target = { kind: "record", modelKey: "task", recordId: weekA.id };
+    const first = await createGenericResource(bindings(), actor, spaceId, model, { name: "First subject", subject: target });
+    const second = await createGenericResource(bindings(), actor, spaceId, model, { name: "Second subject", subject: target });
+    const person = await createGenericResource(bindings(), actor, spaceId, model, { name: "Person subject", subject: { kind: "person", personId: personA } });
+    const query = (value: unknown, space = spaceId) => queryCanonicalResources(bindings(), actor, space, model, { filter: { field: "subject", op: "contains", value } });
+    expect(new Set((await query(target)).items.map(item => item.id))).toEqual(new Set([first.id, second.id]));
+    expect((await query({ kind: "person", personId: personA })).items.map(item => item.id)).toEqual([person.id]);
+    expect((await query({ kind: "person", personId: personB })).items).toEqual([]);
+    expect((await query({ ...target, modelKey: "wish" })).items).toEqual([]);
+    expect((await query(target, (await createSpaceFixture()).spaceId)).items).toEqual([]);
+    await expect(query(weekA.id)).rejects.toMatchObject({ code: "INVALID_QUERY", status: 400 });
+    await expect(query({ ...target, extra: true })).rejects.toMatchObject({ code: "INVALID_QUERY", status: 400 });
+    await expect(queryCanonicalResources(bindings(), actor, spaceId, model, { filter: { field: "subject", op: "eq", value: target } })).rejects.toMatchObject({ code: "INVALID_QUERY", status: 400 });
+    const q = { filter: { and: [{ field: "subject", op: "contains", value: target }, { field: "status", op: "eq", value: "pending" }] }, page: { limit: 1 } };
+    const page = await queryCanonicalResources(bindings(), actor, spaceId, model, q);
+    expect(page.items).toHaveLength(1);
+    expect(page.nextCursor).toBeTruthy();
+    const next = await queryCanonicalResources(bindings(), actor, spaceId, model, { ...q, page: { limit: 1, cursor: page.nextCursor } });
+    expect(new Set([...page.items, ...next.items].map(item => item.id))).toEqual(new Set([first.id, second.id]));
+  });
+
   it("canonicalizes timezone fields consistently at write and query boundaries", async () => {
     const { spaceId } = await createSpaceFixture();
     const suffix = crypto.randomUUID().replaceAll("-", "").slice(0, 16);

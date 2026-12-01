@@ -49,7 +49,7 @@ function latestMigrationVersion(service) {
 // published new referenceLabel definitions for four baseline models; the hashes
 // below must track the published release, not their superseded predecessors.
 export const PROVING_MODELS = Object.freeze([
-  Object.freeze({ key: "task", minimumVersion: 10, hash: "c1aac009972a2c5676f07ce9df610bb089569abb7c0792ead3cca4c35bb293d4" }),
+  Object.freeze({ key: "task", minimumVersion: 11, hash: "c60cf0857c9e5026ed50debfea59956989fca30d8aac98e40dc4bdd2e31030a0" }),
   Object.freeze({ key: "wish", minimumVersion: 9, hash: "70a20b920faa7bc077e02fc2328f98293d9972c8eceed83cf2516645268a60a6" }),
   Object.freeze({ key: "day_record", minimumVersion: 7, hash: "323660d43816e55b9789fe4dd7a071ea138f6fdd5354401b0d7317ffba0e4a5e" }),
   Object.freeze({ key: "event", minimumVersion: 8, hash: "dbf441f1f8203ebec0e16b2d6569b7606764b924540efd7bad30fb1258a7b270" }),

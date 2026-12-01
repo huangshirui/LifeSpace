@@ -99,3 +99,19 @@ describe("generated Canonical Typed Query Model Contract", () => {
       .toBe("#/$defs/QueryContractCanonicalFilter");
   });
 });
+
+
+describe("entity reference query contract", () => {
+  it("projects only the structured contains operator for a filterable entity_ref", async () => {
+    const model = published();
+    model.definition.fields.subject = { type: "entity_ref", nullable: true };
+    model.definition.query!.filterable!.push("subject");
+    const contract = await generateModelContract([model]);
+    const document = contract.openapi as any;
+    const filter = document.components.schemas.QueryContractCanonicalFilter;
+    expect(filter["x-lifespace-targets"]).toContainEqual({ field: "subject", kind: "field", valueType: "entity_ref", operators: ["contains"], nullable: true });
+    expect(filter.oneOf[3].properties.value.oneOf.some((operand: any) => operand["x-lifespace-type"] === "entity_ref")).toBe(true);
+    const get = document.paths["/api/v1/spaces/{spaceId}/models/query_contract/records"].get;
+    expect(get.parameters.some((parameter: any) => parameter.name === "subject")).toBe(false);
+  });
+});
