@@ -46,7 +46,7 @@ const BASELINE_MODELS = [
 ] as const;
 
 const RELEASE_HISTORY = Object.freeze({
-  task: Object.freeze({ previousVersion: 6, previousHash: "1fdfb9eb954382f3509cdca14431a7235cb1a954b8a6d425670a4150c8402837", previousRoute: "tasks", currentVersion: 10, currentCompatibility: "breaking" }),
+  task: Object.freeze({ previousVersion: 6, previousHash: "1fdfb9eb954382f3509cdca14431a7235cb1a954b8a6d425670a4150c8402837", previousRoute: "tasks", currentVersion: 11, currentCompatibility: "compatible" }),
   wish: Object.freeze({ previousVersion: 6, previousHash: "4d34e89df332b9b2c34549699e4210a3166db6eaddabe0ac59de5d4770c206c3", previousRoute: "wishes", currentVersion: 9, currentCompatibility: "breaking" }),
   day_record: Object.freeze({ previousVersion: 3, previousHash: "7793d9959277e45d9af52c6c71820040034f9c84ee487d8f0e6b00320e5c10aa", previousRoute: "day-records", currentVersion: 7, currentCompatibility: "breaking" }),
   event: Object.freeze({ previousVersion: 4, previousHash: "66832c4dae9fd9f99b1f4f49cfdb53e7c91a55512c0b3cf8b8cddaee2111f6c4", previousRoute: "events", currentVersion: 8, currentCompatibility: "breaking" }),
@@ -103,17 +103,20 @@ describe("canonical baseline Model Catalog", () => {
     for (const canonical of BASELINE_MODELS.filter(model => model.key in expectedLabels)) {
       const label = { field: expectedLabels[canonical.key] };
       expect(canonical.referenceLabel).toEqual(label);
+      // Assert the historical label publication itself, not the latest version's classification.
+      const labelVersion = canonical.key === "task" ? 10 : RELEASE_HISTORY[canonical.key as keyof typeof RELEASE_HISTORY].currentVersion;
       const current = await db.prepare(
-        "SELECT version,compatibility,definition_json FROM model_definitions WHERE model_key=? AND state='published'",
-      ).bind(canonical.key).first<{ version: number; compatibility: string; definition_json: string }>();
+        "SELECT version,compatibility,definition_json FROM model_definitions WHERE model_key=? AND version=?",
+      ).bind(canonical.key, labelVersion).first<{ version: number; compatibility: string; definition_json: string }>();
       expect(current?.compatibility).toBe("breaking");
       expect(JSON.parse(current!.definition_json).referenceLabel).toEqual(label);
       const historical = await db.prepare(
         "SELECT state,definition_json FROM model_definitions WHERE model_key=? AND version=?",
-      ).bind(canonical.key, current!.version - 1).first<{ state: string; definition_json: string }>();
+      ).bind(canonical.key, labelVersion - 1).first<{ state: string; definition_json: string }>();
       expect(historical?.state).toBe("superseded");
       const withoutLabel = structuredClone(canonical);
       delete withoutLabel.referenceLabel;
+      if (canonical.key === "task") withoutLabel.query!.filterable = withoutLabel.query!.filterable!.filter(field => field !== "subject");
       expect(JSON.parse(historical!.definition_json)).toEqual(withoutLabel);
     }
   });
@@ -138,6 +141,19 @@ describe("canonical baseline Model Catalog", () => {
       for (const field of Object.values(definition.fields))
         if (field.description) expect(field.description.length).toBeLessThanOrEqual(160);
     }
+  });
+
+  it("preserves Task v10 and adds only subject filtering in v11", async () => {
+    const db = (env as unknown as TestEnv).DB;
+    const previous = await db.prepare("SELECT state,definition_json,schema_hash,compatibility FROM model_definitions WHERE model_key='task' AND version=10")
+      .first<{ state: string; definition_json: string; schema_hash: string; compatibility: string }>();
+    expect(previous?.state).toBe("superseded");
+    expect(previous?.compatibility).toBe("breaking");
+    expect(previous?.schema_hash).toBe("c1aac009972a2c5676f07ce9df610bb089569abb7c0792ead3cca4c35bb293d4");
+    const prior = structuredClone(TASK_MODEL_DEFINITION);
+    prior.query!.filterable = prior.query!.filterable!.filter(field => field !== "subject");
+    expect(JSON.parse(previous!.definition_json)).toEqual(prior);
+    expect(TASK_MODEL_DEFINITION.query!.filterable).toContain("subject");
   });
 
   it("preserves Activity v2 and publishes the additive lifecycle", async () => {
