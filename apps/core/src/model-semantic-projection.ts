@@ -188,7 +188,7 @@ export function modelQuerySemanticFacts(model: PublishedModel): ModelSemanticQue
   const sortable = [...(model.definition.query?.sortable ?? [])];
   const filters = filterable.flatMap((fieldKey) => {
     const field = model.definition.fields[fieldKey];
-    if (!field || field.type === "location" || field.type === "temporal_range" || isFirstClassRangeFieldType(field.type)) return [];
+    if (!field || field.type === "entity_ref" || field.type === "location" || field.type === "temporal_range" || isFirstClassRangeFieldType(field.type)) return [];
     return [{
       field: fieldKey,
       parameter: fieldKey,

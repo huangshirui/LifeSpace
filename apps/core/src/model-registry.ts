@@ -104,8 +104,9 @@ function compileRuntimeModel(model: PublishedModel): RuntimeModelDescriptor {
   const sortable = Object.freeze([...(model.definition.query?.sortable ?? [])]);
   const allowedQueryKeys = new Set<string>(["q", "sort", "cursor", "limit"]);
   for (const fieldKey of filterable) {
-    allowedQueryKeys.add(fieldKey);
     const field = model.definition.fields[fieldKey];
+    if (field?.type === "entity_ref") continue;
+    allowedQueryKeys.add(fieldKey);
     if (field && ["date", "instant", "datetime", "integer", "number"].includes(field.type)) {
       allowedQueryKeys.add(`${fieldKey}From`);
       allowedQueryKeys.add(`${fieldKey}To`);

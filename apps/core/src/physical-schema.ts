@@ -242,7 +242,7 @@ function mappingFor(fieldKey: string, field: FieldDefinition): PhysicalFieldMapp
 }
 
 function indexFor(tableName: string, mapping: PhysicalFieldMapping): PhysicalIndex | null {
-  if (mapping.storage === "relation" || JSON_ARRAY_TYPES.has(mapping.logicalType)) return null;
+  if (mapping.storage === "relation" || mapping.logicalType === "entity_ref" || JSON_ARRAY_TYPES.has(mapping.logicalType)) return null;
   return {
     name: assertIdentifier(`idx_${tableName}_${mapping.fieldKey}`),
     fieldKey: mapping.fieldKey,
