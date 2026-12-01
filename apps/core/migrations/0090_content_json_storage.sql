@@ -2,6 +2,10 @@
 -- Preserve parent/entry/change/delegation identities, versions and attribution.
 -- Keep file_id as the relational File projection, and old text/link columns until
 -- all old Worker instances are retired. No type-specific DDL for new JSON kinds.
+-- Refuse a divergent schema before touching the old tables.
+CREATE TABLE _content90_preflight (version TEXT NOT NULL CHECK(version='89'));
+INSERT INTO _content90_preflight VALUES((SELECT value FROM schema_metadata WHERE key='schema_version'));
+DROP TABLE _content90_preflight;
 DROP TRIGGER trg_content_parent_insert;
 DROP TRIGGER trg_content_identity_immutable;
 DROP TRIGGER trg_content_parent_update;
@@ -118,7 +122,7 @@ WHEN NEW.id IS NOT OLD.id OR NEW.space_id IS NOT OLD.space_id
 BEGIN SELECT RAISE(ABORT,'CONTENT_IDENTITY_IMMUTABLE'); END;
 
 CREATE TRIGGER trg_content_parent_update
-BEFORE UPDATE OF title,text_value,file_id,link_url,sort_order,deleted_at,version ON content_entries
+BEFORE UPDATE OF title,text_value,file_id,link_url,value_json,sort_order,deleted_at,version ON content_entries
 WHEN NOT EXISTS (
   SELECT 1 FROM resource_records r WHERE r.id=NEW.parent_record_id
   AND r.space_id=NEW.space_id AND r.model_key=NEW.parent_model_key AND r.deleted_at IS NULL
@@ -169,9 +173,13 @@ END;
 -- Synchronize in the same SQL transaction; new Worker writes matching projections.
 CREATE TRIGGER trg_content_json_legacy_insert AFTER INSERT ON content_entries
 WHEN NEW.kind IN ('text','file','link') AND NEW.value_json IS NOT (CASE NEW.kind WHEN 'text' THEN json_quote(NEW.text_value) WHEN 'file' THEN json_object('fileId',NEW.file_id) WHEN 'link' THEN json_object('url',NEW.link_url) END)
-BEGIN UPDATE content_entries SET value_json=(CASE NEW.kind WHEN 'text' THEN json_quote(NEW.text_value) WHEN 'file' THEN json_object('fileId',NEW.file_id) WHEN 'link' THEN json_object('url',NEW.link_url) END) WHERE id=NEW.id; END;
+BEGIN
+  UPDATE content_entries SET value_json=(CASE NEW.kind WHEN 'text' THEN json_quote(NEW.text_value) WHEN 'file' THEN json_object('fileId',NEW.file_id) WHEN 'link' THEN json_object('url',NEW.link_url) END) WHERE id=NEW.id;
+END;
 CREATE TRIGGER trg_content_json_legacy_update AFTER UPDATE OF text_value,file_id,link_url,value_json ON content_entries
 WHEN NEW.kind IN ('text','file','link') AND NEW.value_json IS NOT (CASE NEW.kind WHEN 'text' THEN json_quote(NEW.text_value) WHEN 'file' THEN json_object('fileId',NEW.file_id) WHEN 'link' THEN json_object('url',NEW.link_url) END)
-BEGIN UPDATE content_entries SET value_json=(CASE NEW.kind WHEN 'text' THEN json_quote(NEW.text_value) WHEN 'file' THEN json_object('fileId',NEW.file_id) WHEN 'link' THEN json_object('url',NEW.link_url) END) WHERE id=NEW.id; END;
+BEGIN
+  UPDATE content_entries SET value_json=(CASE NEW.kind WHEN 'text' THEN json_quote(NEW.text_value) WHEN 'file' THEN json_object('fileId',NEW.file_id) WHEN 'link' THEN json_object('url',NEW.link_url) END) WHERE id=NEW.id;
+END;
 
 UPDATE schema_metadata SET value='90' WHERE key='schema_version';
