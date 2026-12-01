@@ -57,11 +57,13 @@ describe("final migration state", () => {
     ]);
     const indexes = await db.prepare("PRAGMA index_list(content_entries)").all<{ name: string }>();
     expect(indexes.results.some(row => row.name === "idx_content_entries_parent_order")).toBe(true);
+    const cols=await db.prepare("PRAGMA table_info(content_entries)").all<{name:string}>();
+    expect(cols.results.some(row=>row.name==="value_json")).toBe(true);
   });
 
   it("reports the latest Core schema version", async () => {
     const db = (env as unknown as TestEnv).DB;
     const row = await db.prepare("SELECT value FROM schema_metadata WHERE key='schema_version'").first<{ value: string }>();
-    expect(row?.value).toBe("89");
+    expect(row?.value).toBe("90");
   });
 });

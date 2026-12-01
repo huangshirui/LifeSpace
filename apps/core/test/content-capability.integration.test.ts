@@ -67,6 +67,18 @@ describe("Content storage and independent Change evidence",()=>{
     const audit=await e.DB.prepare("SELECT operation,version_after,principal_id,actor_id,application_id FROM content_entry_changes WHERE content_entry_id=? ORDER BY version_after").bind(b.id).all();
     expect(audit.results).toEqual(["create","update","delete"].map((operation,i)=>({operation,version_after:i+1,principal_id:principal.id,actor_id:principal.id,application_id:principal.clientId})));
   });
+  it("stores canonical JSON and keeps pre-upgrade legacy writes readable",async()=>{
+    const {e,target}=await fixture();
+    const entry=await createContent(e,target,decision,{type:"text",value:"before"});
+    const read=()=>e.DB.prepare("SELECT value_json FROM content_entries WHERE id=?").bind(entry.id).first<{value_json:string}>();
+    expect(JSON.parse((await read())!.value_json)).toBe("before");
+    await mutateContent(e,target,decision,entry.id,{version:1,value:"after"});
+    expect(JSON.parse((await read())!.value_json)).toBe("after");
+    await e.DB.prepare("UPDATE content_entries SET text_value=? WHERE id=?").bind("legacy",entry.id).run();
+    expect((await listContent(e,target,50)).items[0]?.value).toBe("legacy");
+    await expect(createContent(e,target,decision,{type:"table",value:{rows:[]}})).rejects.toMatchObject({code:"VALIDATION_ERROR"});
+    await expect(createContent(e,target,decision,{type:"toString",value:"x"})).rejects.toMatchObject({code:"VALIDATION_ERROR"});
+  });
   it("does not allow a Content write using a stale parent version",async()=>{
     const {e,target}=await fixture();
     await expect(createContent(e,{...target,parentVersion:target.parentVersion+1},decision,{type:"text",value:"Stale"})).rejects.toMatchObject({code:"VERSION_CONFLICT"});
@@ -110,6 +122,9 @@ describe("Content lifecycle and parent-bound file integrity",()=>{
     await expect(createContent(e,otherTarget,decision,{type:"file",value:{fileId}})).rejects.toMatchObject({code:"CONTENT_FILE_UNAVAILABLE"});
     const entry=await createContent(e,target,decision,{type:"file",value:{fileId}});
     expect(entry.value).toMatchObject({fileId,name:"sample.txt",size:5});
+    const stored=await e.DB.prepare("SELECT value_json,file_id FROM content_entries WHERE id=?").bind(entry.id).first<{value_json:string;file_id:string}>();
+    expect(JSON.parse(stored!.value_json)).toEqual({fileId});
+    expect(stored!.file_id).toBe(fileId);
     expect(await contentDownloadFile(e,target,entry.id)).toMatchObject({id:fileId,object_key:objectKey});
     await expect(contentDownloadFile(e,otherTarget,entry.id)).rejects.toMatchObject({code:"FILE_NOT_FOUND"});
     const errors=await validateFileProjectionGroups(e,target.spaceId,[[{fieldKey:"attachment",fileId,ordinal:0}]]);

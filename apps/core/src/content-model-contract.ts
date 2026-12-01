@@ -1,28 +1,25 @@
 import type { JsonSchema } from "./model-contract";
 import type { PublishedModel } from "./model-registry";
+import { contentTypeDefinitions, contentFileMetadata as fileMetadata } from "./content-types";
 const string={type:"string"};
 const id={type:"string",pattern:"^cnt_[a-f0-9]{32}$"};
-const fileId={type:"string",pattern:"^fil_[a-f0-9]{32}$"};
 const dateTime={type:"string",format:"date-time"};
 const version={type:"integer",minimum:1};
 const sortOrder={type:"integer",minimum:0,maximum:1000000000};
 const title={anyOf:[{type:"string",minLength:1,maxLength:160},{type:"null"}]};
 const obj=(properties:Record<string,unknown>,required:string[]=[]):JsonSchema=>({type:"object",additionalProperties:false,properties,required});
-const textValue={type:"string",minLength:1,maxLength:20000};
-const linkValue=obj({url:{type:"string",format:"uri",pattern:"^https?://",maxLength:2048}},["url"]);
-const fileValue=obj({fileId},["fileId"]);
-const fileMetadata={name:string,contentType:string,size:{type:"integer",minimum:1},createdAt:dateTime};
-const fileResponseValue=obj({fileId,...fileMetadata},["fileId","name","contentType","size","createdAt"]);
-const values=[["text",textValue],["file",fileValue],["link",linkValue]] as const;
-const kinds={type:"string",enum:["text","file","link"]};
+const definitions=contentTypeDefinitions();
+const values=definitions.map(([kind,def])=>[kind,def.inputSchema] as const);
+const responseValues=definitions.map(([kind,def])=>[kind,def.responseSchema??def.inputSchema] as const);
+const kinds={type:"string",enum:definitions.map(([kind])=>kind)};
 const identity=obj({type:string,id:string},["type","id"]);
 const audit=obj({principal:obj({type:string,id:string,displayName:string},["type","id","displayName"]),actor:identity},["principal","actor"]);
 export function contentSchemas():Record<string,JsonSchema>{
-  const entryProps={id,parent:obj({modelKey:string,recordId:string},["modelKey","recordId"]),type:kinds,title,value:{oneOf:[textValue,fileResponseValue,linkValue]},sortOrder,version,createdAt:dateTime,updatedAt:dateTime,createdBy:audit,updatedBy:audit};
+  const entryProps={id,parent:obj({modelKey:string,recordId:string},["modelKey","recordId"]),type:kinds,title,value:{anyOf:responseValues.map(v=>v[1])},sortOrder,version,createdAt:dateTime,updatedAt:dateTime,createdBy:audit,updatedBy:audit};
   return {
-    ContentEntry:{...obj(entryProps,Object.keys(entryProps)),oneOf:values.map(([kind,v])=>({properties:{type:{const:kind},value:kind==="file"?fileResponseValue:v}}))},
-    ContentCreateRequest:{...obj({type:kinds,title,value:{oneOf:values.map(v=>v[1])},sortOrder},["type","value"]),oneOf:values.map(([kind,v])=>({properties:{type:{const:kind},value:v}}))},
-    ContentUpdateRequest:{...obj({version,title,value:{oneOf:values.map(v=>v[1])},sortOrder},["version"]),minProperties:2},
+    ContentEntry:{...obj(entryProps,Object.keys(entryProps)),oneOf:responseValues.map(([kind,v])=>({properties:{type:{const:kind},value:v}}))},
+    ContentCreateRequest:{...obj({type:kinds,title,value:{anyOf:values.map(v=>v[1])},sortOrder},["type","value"]),oneOf:values.map(([kind,v])=>({properties:{type:{const:kind},value:v}}))},
+    ContentUpdateRequest:{...obj({version,title,value:{anyOf:values.map(v=>v[1])},sortOrder},["version"]),minProperties:2},
     ContentDeleteRequest:obj({version},["version"]),
     ContentListQuery:obj({limit:{type:"integer",minimum:1,maximum:100,default:50},cursor:{type:"string",minLength:1,maxLength:1024}}),
     ContentFileUploadRequest:obj({name:{type:"string",minLength:1,maxLength:512},contentType:{type:"string",minLength:1,maxLength:255},size:{type:"integer",minimum:1}},["name","contentType","size"]),
