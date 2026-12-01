@@ -215,7 +215,9 @@ function parseLimit(params: URLSearchParams): number {
 
 function allowedQueryKeys(model: PublishedModel): Set<string> {
   const allowed = new Set(["q", "sort", "cursor", "limit"]);
-  for (const fieldKey of model.definition.query?.filterable ?? []) allowed.add(fieldKey);
+  for (const fieldKey of model.definition.query?.filterable ?? []) {
+    if (model.definition.fields[fieldKey]?.type !== "entity_ref") allowed.add(fieldKey);
+  }
   for (const semantic of genericComparisonFieldSemantics(model.definition)) {
     for (const transport of semantic.operators) allowed.add(transport.parameter);
     if (semantic.localDateWindow) {

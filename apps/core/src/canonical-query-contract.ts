@@ -1,5 +1,6 @@
 import { isFirstClassRangeFieldType, type FieldDefinition } from "./model-definition";
 import type { PublishedModel } from "./model-registry";
+import { entityRefSchema } from "./entity-ref";
 import { projectTimeRangeSemantics } from "./time-range-definition";
 
 export type CanonicalQueryTargetDescriptor = {
@@ -114,7 +115,7 @@ function rangeOperandSchema(): Record<string, unknown> {
   };
 }
 
-function predicateValueSchema(): Record<string, unknown> {
+function predicateValueSchema(allowEntityRef: boolean): Record<string, unknown> {
   return {
     description: "Value shape is validated against the selected field semantic type and operator by Canonical Query Runtime.",
     oneOf: [
@@ -122,6 +123,7 @@ function predicateValueSchema(): Record<string, unknown> {
       { type: "number" },
       { type: "boolean" },
       rangeOperandSchema(),
+      ...(allowEntityRef ? [entityRefSchema()] : []),
       {
         type: "object",
         additionalProperties: false,
@@ -149,7 +151,7 @@ function currentActorAliasAllowed(model: PublishedModel, fieldKey: string, field
 
 function fieldOperators(field: FieldDefinition): string[] {
   if (field.type === "location") return ["withinDistance", ...(field.nullable === true ? ["isNull", "isNotNull"] : [])];
-  if (["person", "person_list", "record", "record_list"].includes(field.type)) return ["contains"];
+  if (["person", "person_list", "record", "record_list", "entity_ref"].includes(field.type)) return ["contains"];
   if (isFirstClassRangeFieldType(field.type)) {
     return [
       "overlaps",
@@ -314,7 +316,7 @@ export function canonicalQueryContractSchemas(
         properties: {
           field: fieldSchema,
           op: { type: "string", enum: [...CANONICAL_QUERY_VALUE_OPERATORS] },
-          value: predicateValueSchema(),
+          value: predicateValueSchema(descriptor.filter.targets.some((target) => target.valueType === "entity_ref")),
         },
       },
     ],

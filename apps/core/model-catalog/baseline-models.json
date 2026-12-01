@@ -100,7 +100,8 @@
       "filterable": [
         "status",
         "dueDate",
-        "assigneePersonIds"
+        "assigneePersonIds",
+        "subject"
       ],
       "sortable": [
         "dueDate",

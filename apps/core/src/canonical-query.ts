@@ -3,6 +3,7 @@ import type { Bindings, Principal, RuntimeD1Observer } from "./env";
 import { measureD1Results } from "./d1-batch";
 import { normalizeCanonicalFieldValue, type GenericResource } from "./generic-resource";
 import { ApiError } from "./http";
+import { parseEntityRef } from "./entity-ref";
 import { isFirstClassRangeFieldType, rangeFieldValueType, type FieldDefinition } from "./model-definition";
 import type { PublishedModel } from "./model-registry";
 import { projectTimeRangeSemantics, type TimeRangeBounds } from "./time-range-definition";
@@ -987,6 +988,22 @@ async function predicateFragment(
   const range = timeRangeFilter(model, predicate);
   if (range) return range;
   const field = model.definition.fields[predicate.field];
+  if (field?.type === "entity_ref") {
+    if (!model.definition.query?.filterable?.includes(predicate.field)) throw new ApiError("INVALID_QUERY", `${predicate.field} is not filterable for model ${model.key}`, 400);
+    if (predicate.op !== "contains") throw new ApiError("INVALID_QUERY", `${predicate.field} uses contains for entity reference membership`, 400);
+    let ref: ReturnType<typeof parseEntityRef>;
+    try { ref = parseEntityRef(predicate.value); }
+    catch { throw new ApiError("INVALID_QUERY", `${predicate.field}.value must be a canonical entity_ref`, 400); }
+    // Match source-owned reference identity, not target data access.
+    if (ref.kind === "person") return {
+      sql: `r.id IN (SELECT rel.source_record_id FROM resource_relations rel WHERE rel.source_space_id=?1 AND rel.source_model_key=?2 AND rel.field_key=? AND rel.target_type='person' AND rel.target_person_id=?)`,
+      args: [predicate.field, ref.personId],
+    };
+    return {
+      sql: `r.id IN (SELECT rel.source_record_id FROM resource_relations rel WHERE rel.source_space_id=?1 AND rel.source_model_key=?2 AND rel.field_key=? AND rel.target_type='record' AND rel.target_record_id=(SELECT id FROM resource_records WHERE id=? AND space_id=?1 AND model_key=?))`,
+      args: [predicate.field, ref.recordId, ref.modelKey],
+    };
+  }
   if (field && ["person", "person_list", "record", "record_list"].includes(field.type)) {
     if (!model.definition.query?.filterable?.includes(predicate.field)) throw new ApiError("INVALID_QUERY", `${predicate.field} is not filterable for model ${model.key}`, 400);
     if (predicate.op !== "contains") throw new ApiError("INVALID_QUERY", `${predicate.field} uses contains for relation membership`, 400);

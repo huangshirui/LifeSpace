@@ -65,33 +65,57 @@ function schema75ReferenceLabelHash(sql, key) {
   return match[1];
 }
 
-function provingReferenceLabelDrift(models, sql) {
+function schema89TaskHash(sql) {
+  const match = sql.match(/'([a-f0-9]{64})','compatible',\s*'service'/u);
+  if (!match) throw new Error("schema 89 has no compatible Task publication hash");
+  return match[1];
+}
+
+function provingReferenceLabelDrift(models, schema75, schema89) {
   const byKey = new Map(models.map((model) => [model.key, model]));
   return Object.entries(REFERENCE_LABEL_RELEASE).flatMap(([key, published]) => {
     const actual = byKey.get(key);
-    const releasedHash = schema75ReferenceLabelHash(sql, key);
-    if (actual?.hash !== releasedHash || actual.minimumVersion < published.minimumVersion) {
-      return [`${key} verification does not match schema 75 published reference label`];
+    const labelHash = schema75ReferenceLabelHash(schema75, key);
+    if (key === "task" && !schema89.includes("schema_hash='" + labelHash + "'")) {
+      throw new Error("schema 89 does not guard the historical Task label publication");
+    }
+    const releasedHash = key === "task" ? schema89TaskHash(schema89) : labelHash;
+    const minimumVersion = key === "task" ? 11 : published.minimumVersion;
+    if (actual?.hash !== releasedHash || actual.minimumVersion < minimumVersion) {
+      return [key + " verification does not match latest published definition"];
     }
     return [];
   });
 }
 
-test("staging and production proving-model hashes match schema 75 reference-label publication", () => {
-  const migration = readFileSync(new URL("../../apps/core/migrations/0075_baseline_reference_labels.sql", import.meta.url), "utf8");
+const schema75 = readFileSync(new URL("../../apps/core/migrations/0075_baseline_reference_labels.sql", import.meta.url), "utf8");
+const schema89 = readFileSync(new URL("../../apps/core/migrations/0089_task_subject_query.sql", import.meta.url), "utf8");
+
+test("staging and production proving-model hashes match current publications and retain reference labels", () => {
   const catalog = JSON.parse(readFileSync(new URL("../../apps/core/model-catalog/baseline-models.json", import.meta.url), "utf8"));
   for (const [key, release] of Object.entries(REFERENCE_LABEL_RELEASE)) {
-    assert.equal(catalog[key].referenceLabel?.field, release.field, `${key} canonical reference label`);
+    assert.equal(catalog[key].referenceLabel?.field, release.field, key + " canonical reference label");
   }
-  assert.deepEqual(provingReferenceLabelDrift(STAGING_PROVING_MODELS, migration), []);
+  assert.ok(catalog.task.query.filterable.includes("subject"));
+  assert.deepEqual(provingReferenceLabelDrift(STAGING_PROVING_MODELS, schema75, schema89), []);
 });
 
-test("stale pre-reference-label proving hashes fail the release verification contract", () => {
-  const migration = readFileSync(new URL("../../apps/core/migrations/0075_baseline_reference_labels.sql", import.meta.url), "utf8");
-  const stale = STAGING_PROVING_MODELS.map((model) => model.key === "task"
-    ? { ...model, hash: "8628fc7c392776e943f9279d1841be17983d092f7e3045dce6a976dde9ad39de" }
+test("stale pre-reference-label and pre-subject-filter Task hashes fail release verification", () => {
+  for (const hash of [
+    "8628fc7c392776e943f9279d1841be17983d092f7e3045dce6a976dde9ad39de",
+    schema75ReferenceLabelHash(schema75, "task"),
+  ]) {
+    const stale = STAGING_PROVING_MODELS.map((model) => model.key === "task"
+      ? { ...model, hash }
+      : model);
+    assert.deepEqual(provingReferenceLabelDrift(stale, schema75, schema89), [
+      "task verification does not match latest published definition",
+    ]);
+  }
+  const staleVersion = STAGING_PROVING_MODELS.map((model) => model.key === "task"
+    ? { ...model, minimumVersion: 10 }
     : model);
-  assert.deepEqual(provingReferenceLabelDrift(stale, migration), [
-    "task verification does not match schema 75 published reference label",
+  assert.deepEqual(provingReferenceLabelDrift(staleVersion, schema75, schema89), [
+    "task verification does not match latest published definition",
   ]);
 });

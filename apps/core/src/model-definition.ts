@@ -806,8 +806,8 @@ export function validateModelDefinition(input: unknown, options: { allowCandidat
         const field = fields[fieldKey];
         if (field?.encrypted) {
           issue(issues, `query.${kind}`, "ENCRYPTED_FIELD_QUERY_UNSUPPORTED", "Encrypted fields cannot be queried by Core");
-        } else if (field && ["recurrence_rule", "entity_ref"].includes(field.type)) {
-          issue(issues, `query.${kind}`, "UNSUPPORTED_QUERY_FIELD_TYPE", "Structured recurrence and entity reference fields have no scalar query ordering");
+        } else if (field && (field.type === "recurrence_rule" || (field.type === "entity_ref" && kind !== "filterable"))) {
+          issue(issues, `query.${kind}`, "UNSUPPORTED_QUERY_FIELD_TYPE", "Recurrence rules are not queryable; entity references support filtering only");
         } else if (!field) {
           issue(issues, `query.${kind}`, "UNKNOWN_QUERY_FIELD", `${fieldKey} is not a declared field`);
         } else if ((field.type === "temporal_range" || isFirstClassRangeFieldType(field.type)) && kind === "searchable") {
