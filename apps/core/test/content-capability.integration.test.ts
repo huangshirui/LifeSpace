@@ -67,15 +67,16 @@ describe("Content storage and independent Change evidence",()=>{
     const audit=await e.DB.prepare("SELECT operation,version_after,principal_id,actor_id,application_id FROM content_entry_changes WHERE content_entry_id=? ORDER BY version_after").bind(b.id).all();
     expect(audit.results).toEqual(["create","update","delete"].map((operation,i)=>({operation,version_after:i+1,principal_id:principal.id,actor_id:principal.id,application_id:principal.clientId})));
   });
-  it("stores canonical JSON and keeps pre-upgrade legacy writes readable",async()=>{
+  it("stores canonical JSON without legacy payload columns",async()=>{
     const {e,target}=await fixture();
     const entry=await createContent(e,target,decision,{type:"text",value:"before"});
     const read=()=>e.DB.prepare("SELECT value_json FROM content_entries WHERE id=?").bind(entry.id).first<{value_json:string}>();
     expect(JSON.parse((await read())!.value_json)).toBe("before");
     await mutateContent(e,target,decision,entry.id,{version:1,value:"after"});
     expect(JSON.parse((await read())!.value_json)).toBe("after");
-    await e.DB.prepare("UPDATE content_entries SET text_value=? WHERE id=?").bind("legacy",entry.id).run();
-    expect((await listContent(e,target,50)).items[0]?.value).toBe("legacy");
+    const cols=await e.DB.prepare("PRAGMA table_info(content_entries)").all<{name:string}>();
+    expect(cols.results.some(c=>["text_value","file_id","link_url"].includes(c.name))).toBe(false);
+    expect((await listContent(e,target,50)).items[0]?.value).toBe("after");
     await expect(createContent(e,target,decision,{type:"table",value:{rows:[]}})).rejects.toMatchObject({code:"VALIDATION_ERROR"});
     await expect(createContent(e,target,decision,{type:"toString",value:"x"})).rejects.toMatchObject({code:"VALIDATION_ERROR"});
   });
