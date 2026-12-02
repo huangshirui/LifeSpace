@@ -10,7 +10,8 @@ type ContentTypeDefinition = {
   legacyProjection?: (value: unknown) => LegacyProjection;
 };
 const string={type:"string"};
-const fileId={type:"string",pattern:"^fil_[a-f0-9]{32}$"};
+export const contentFileIdSchema={type:"string",pattern:"^fil_[a-f0-9]{32}$"};
+const fileId=contentFileIdSchema;
 const obj=(properties:Record<string,unknown>,required:string[]=[]):JsonSchema=>({type:"object",additionalProperties:false,properties,required});
 export const contentFileMetadata={name:string,contentType:string,size:{type:"integer",minimum:1},createdAt:{type:"string",format:"date-time"}};
 const invalid=(message:string):never=>{throw new ApiError("VALIDATION_ERROR",message,422);};

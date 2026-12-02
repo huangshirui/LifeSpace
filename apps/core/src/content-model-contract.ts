@@ -1,6 +1,6 @@
 import type { JsonSchema } from "./model-contract";
 import type { PublishedModel } from "./model-registry";
-import { contentTypeDefinitions, contentFileMetadata as fileMetadata } from "./content-types";
+import { contentTypeDefinitions, contentFileIdSchema as fileId, contentFileMetadata as fileMetadata } from "./content-types";
 const string={type:"string"};
 const id={type:"string",pattern:"^cnt_[a-f0-9]{32}$"};
 const dateTime={type:"string",format:"date-time"};
