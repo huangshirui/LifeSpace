@@ -3,9 +3,11 @@ import { ApiError } from "./http";
 import type { ModelAccessDecision } from "./model-authorization";
 
 export const CONTENT_FILE_FIELD = "__content";
-export type ContentKind = "text" | "file" | "link";
+import { isContentKind, normalizeContentValue, type ContentKind } from "./content-types";
+export { normalizeContentValue } from "./content-types";
+export type { ContentKind } from "./content-types";
 export type ContentTarget = { spaceId: string; modelKey: string; recordId: string; parentVersion: number };
-type Value = { text_value: string | null; file_id: string | null; link_url: string | null };
+type Value = { value_json: string; file_id: string | null };
 type Entry = Value & {
   id: string; kind: ContentKind; title: string | null; sort_order: number; version: number;
   created_at: string; updated_at: string;
@@ -17,7 +19,6 @@ type Entry = Value & {
 };
 type Scalar = string | number | null;
 const ID = /^cnt_[a-f0-9]{32}$/u;
-const FILE_ID = /^fil_[a-f0-9]{32}$/u;
 const parentWhere = "EXISTS(SELECT 1 FROM resource_records r WHERE r.id=? AND r.space_id=? AND r.model_key=? AND r.deleted_at IS NULL AND r.version=?)";
 const parentArgs = (t: ContentTarget) => [t.recordId,t.spaceId,t.modelKey,t.parentVersion];
 const scope = (t: ContentTarget) => [t.spaceId,t.modelKey,t.recordId];
@@ -41,29 +42,10 @@ function version(value: unknown): number {
   if(!Number.isSafeInteger(value) || Number(value)<1) throw new ApiError("INVALID_REQUEST","version must be a positive integer",400);
   return Number(value);
 }
-export function normalizeContentValue(kind: ContentKind, value: unknown): Value {
-  const result: Value={text_value:null,file_id:null,link_url:null};
-  if(kind==="text"){
-    if(typeof value!=="string" || !value.trim() || value.length>20_000 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(value)) throw new ApiError("VALIDATION_ERROR","Invalid Content text",422);
-    result.text_value=value;
-  }else if(kind==="file"){
-    const v=object(value); keys(v,["fileId"]);
-    if(typeof v.fileId!=="string"||!FILE_ID.test(v.fileId)) throw new ApiError("VALIDATION_ERROR","Invalid Content fileId",422);
-    result.file_id=v.fileId;
-  }else{
-    const v=object(value);keys(v,["url"]);
-    if(typeof v.url!=="string" || v.url.length>2048) throw new ApiError("VALIDATION_ERROR","Invalid Content URL",422);
-    let url:URL;
-    try{url=new URL(v.url);}catch{throw new ApiError("VALIDATION_ERROR","Invalid Content URL",422);}
-    if(!["http:","https:"].includes(url.protocol)||url.username||url.password||url.href.length>2048) throw new ApiError("VALIDATION_ERROR","Content URL must be HTTP(S) without embedded credentials",422);
-    result.link_url=url.href;
-  }
-  return result;
-}
 function assertEntryId(id:string){if(!ID.test(id))throw new ApiError("RESOURCE_NOT_FOUND","Content entry not found",404);}
 const select = "SELECT c.*,f.name AS file_name,f.content_type AS file_content_type,f.size_bytes AS file_size,f.created_at AS file_created_at FROM content_entries c LEFT JOIN files f ON f.id=c.file_id AND f.space_id=c.space_id AND f.status='ready' AND f.encryption_key_version IS NULL WHERE c.space_id=? AND c.parent_model_key=? AND c.parent_record_id=? AND c.deleted_at IS NULL AND "+parentWhere;
 function dto(row:Entry,t:ContentTarget){
-  const value=row.kind==="text"?row.text_value:row.kind==="link"?{url:row.link_url}:{
+  const value:unknown=row.kind!=="file"?JSON.parse(row.value_json):{
     fileId:row.file_id,name:row.file_name,contentType:row.file_content_type,size:row.file_size,createdAt:row.file_created_at
   };
   if(row.kind==="file"&&(!row.file_id||row.file_size===null||!row.file_name)) throw new ApiError("CONTENT_FILE_UNAVAILABLE","Content file is unavailable",409);
@@ -122,12 +104,12 @@ async function commit(env:Bindings,statements:D1PreparedStatement[]){
 }
 export async function createContent(env:Bindings,t:ContentTarget,d:ModelAccessDecision,raw:unknown){
   const input=object(raw);keys(input,["type","title","value","sortOrder"]);
-  if(input.type!=="text"&&input.type!=="file"&&input.type!=="link")throw new ApiError("VALIDATION_ERROR","Invalid Content type",422);
+  if(!isContentKind(input.type))throw new ApiError("VALIDATION_ERROR","Invalid Content type",422);
   const v=normalizeContentValue(input.type,input.value),label=title(input.title),sort=input.sortOrder===undefined?0:order(input.sortOrder);
   const id="cnt_"+crypto.randomUUID().replaceAll("-",""),token=crypto.randomUUID(),now=new Date().toISOString();
   const {p,a,name}=attribution(d);
-  const stmt=env.DB.prepare("INSERT INTO content_entries(id,space_id,parent_model_key,parent_record_id,kind,title,text_value,file_id,link_url,sort_order,version,created_at,updated_at,created_by_principal_type,created_by_principal_id,created_by_principal_name_snapshot,created_by_actor_type,created_by_actor_id,updated_by_principal_type,updated_by_principal_id,updated_by_principal_name_snapshot,updated_by_actor_type,updated_by_actor_id,mutation_token) SELECT ?,?,?,?,?,?,?,?,?,?,1,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE "+parentWhere)
-    .bind(id,...scope(t),input.type,label,v.text_value,v.file_id,v.link_url,sort,now,now,p.type,p.id,name,a.type,a.id,p.type,p.id,name,a.type,a.id,token,...parentArgs(t));
+  const stmt=env.DB.prepare("INSERT INTO content_entries(id,space_id,parent_model_key,parent_record_id,kind,title,value_json,text_value,file_id,link_url,sort_order,version,created_at,updated_at,created_by_principal_type,created_by_principal_id,created_by_principal_name_snapshot,created_by_actor_type,created_by_actor_id,updated_by_principal_type,updated_by_principal_id,updated_by_principal_name_snapshot,updated_by_actor_type,updated_by_actor_id,mutation_token) SELECT ?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE "+parentWhere)
+    .bind(id,...scope(t),input.type,label,v.value_json,v.text_value,v.file_id,v.link_url,sort,now,now,p.type,p.id,name,a.type,a.id,p.type,p.id,name,a.type,a.id,token,...parentArgs(t));
   await commit(env,[stmt,...audit(env,t,d,id,"create",null,["type","title","value","sortOrder"],now,token)]);
   return dto(await get(env,t,id),t);
 }
