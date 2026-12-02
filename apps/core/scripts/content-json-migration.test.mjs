@@ -96,3 +96,41 @@ test("schema 90 rejects an unexpected schema before changing Content tables",()=
     assert.ok(!db.prepare("PRAGMA table_info(content_entries)").all().some(c=>c.name==="value_json"));
   }finally{db.close();}
 });
+
+test("schema 91 bridges old writers and JSON-only writers; references remain protected",()=>{
+  const db=fixture();
+  try{
+    db.exec(migration("0090_content_json_storage.sql"));
+    const before=db.prepare("SELECT * FROM content_entry_changes").all();
+    const chains=db.prepare("SELECT * FROM content_entry_change_delegations").all();
+    db.exec(migration("0091_content_json_reference_bridge.sql"));
+    const links=()=>db.prepare("SELECT * FROM content_file_links ORDER BY content_entry_id").all();
+    assert.deepEqual(links().map(r=>({...r})),[{content_entry_id:id(3),reference_path:"/fileId",file_id:file}]);
+    assert.deepEqual(db.prepare("SELECT * FROM content_entry_changes").all(),before);
+    assert.deepEqual(db.prepare("SELECT * FROM content_entry_change_delegations").all(),chains);
+    assert.throws(()=>db.prepare("UPDATE files SET status='deleting' WHERE id=?").run(file),/CONTENT_FILE_IN_USE/);
+    db.exec("UPDATE resource_records SET deleted_at=NULL WHERE id='parent'");
+    const {text_value,file_id,link_url,...base}=entry(5,"text");
+    insert(db,"content_json_entries",{...base,value_json:'"new writer"'});
+    assert.equal(db.prepare("SELECT text_value FROM content_entries WHERE id=?").get(id(5)).text_value,"new writer");
+    db.prepare("UPDATE content_json_entries SET value_json=?,version=2 WHERE id=? AND version=1").run('"changed"',id(5));
+    assert.equal(db.prepare("SELECT value_json FROM content_entries WHERE id=?").get(id(5)).value_json,'"changed"');
+    db.prepare("UPDATE content_entries SET text_value=?,version=3 WHERE id=?").run("legacy again",id(5));
+    assert.equal(db.prepare("SELECT value_json FROM content_entries WHERE id=?").get(id(5)).value_json,'"legacy again"');
+    insert(db,"content_entries",entry(6,"file",{file_id:file}));
+    assert.equal(links().length,2);
+    const {text_value:_t,file_id:_f,link_url:_l,...fileBase}=entry(7,"file");
+    insert(db,"content_json_entries",{...fileBase,value_json:JSON.stringify({fileId:file})});
+    assert.equal(links().length,3);
+    assert.throws(()=>insert(db,"content_json_entries",{...fileBase,id:id(8),parent_record_id:"other",value_json:JSON.stringify({fileId:file})}),/CONTENT_FILE_UNAVAILABLE/);
+    db.prepare("UPDATE content_json_entries SET deleted_at='deleted',version=2 WHERE id=?").run(id(3));
+    db.prepare("UPDATE content_entries SET deleted_at='deleted',version=2 WHERE id=?").run(id(6));
+    assert.equal(links().length,1);
+    assert.throws(()=>db.prepare("UPDATE files SET status='deleting' WHERE id=?").run(file),/CONTENT_FILE_IN_USE/);
+    db.prepare("UPDATE content_json_entries SET deleted_at='deleted',version=2 WHERE id=?").run(id(7));
+    assert.equal(links().length,0);
+    db.prepare("UPDATE files SET status='deleting' WHERE id=?").run(file);
+    assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(),[]);
+    assert.equal(db.prepare("SELECT value FROM schema_metadata WHERE key='schema_version'").get().value,"91");
+  }finally{db.close();}
+});

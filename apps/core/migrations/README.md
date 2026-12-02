@@ -99,3 +99,8 @@ Additive, empty ContentEntry, Change and Delegation evidence storage for optiona
 ## 0088 Content File isolation (development candidate, #672)
 
 Prevents files uploaded specifically to Content from being attached through ordinary structured File fields, preserving the parent-record authorization boundary. Adds an indexed lookup for completed Content upload sessions. No existing data is rewritten. Schema 88 is still a development candidate; deployment requires full contract, authority and integration verification.
+
+
+### 0091 Content JSON reference bridge
+
+Additive migration after schema 90; old Workers continue to use original payload columns, new Workers use JSON-only content_json_entries view. Active File references are backfilled from JSON and synchronized transactionally for both write paths; File delete guard uses indexed content_file_links. No old column removal in this migration. After bridge deployment and retirement of pre-bridge Workers, a separately reviewed migration can rebuild Content tables without text_value, link_url or file_id while preserving the stable JSON write surface, history and reference projection. Rollback to pre-bridge code is permitted only while compatibility columns remain and no new kinds exist. Verify populated migration, old/new writes, reference integrity and audit/CAS before deployment.
