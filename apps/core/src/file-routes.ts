@@ -607,7 +607,7 @@ async function deleteNativeFile(context: Context<AppEnv>) {
       deleted_by_actor_type=?,deleted_by_actor_id=?
       WHERE id=? AND space_id=? AND status='ready'
       AND NOT EXISTS(SELECT 1 FROM resource_file_links WHERE file_id=?)
-      AND NOT EXISTS(SELECT 1 FROM content_entries WHERE file_id=? AND deleted_at IS NULL)`).bind(
+      AND NOT EXISTS(SELECT 1 FROM content_file_links WHERE file_id=?)`).bind(
       new Date().toISOString(), principal.type, principal.id, acting.type, acting.id,
       fileId, spaceId, fileId,fileId,
     ).run();

@@ -53,7 +53,7 @@ describe("final migration state", () => {
     const db = (env as unknown as TestEnv).DB;
     const tables = await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'content_%'").all<{ name: string }>();
     expect(tables.results.map(row => row.name).sort()).toEqual([
-      "content_entries", "content_entry_change_delegations", "content_entry_changes",
+      "content_entries", "content_entry_change_delegations", "content_entry_changes", "content_file_links",
     ]);
     const indexes = await db.prepare("PRAGMA index_list(content_entries)").all<{ name: string }>();
     expect(indexes.results.some(row => row.name === "idx_content_entries_parent_order")).toBe(true);
@@ -64,6 +64,6 @@ describe("final migration state", () => {
   it("reports the latest Core schema version", async () => {
     const db = (env as unknown as TestEnv).DB;
     const row = await db.prepare("SELECT value FROM schema_metadata WHERE key='schema_version'").first<{ value: string }>();
-    expect(row?.value).toBe("90");
+    expect(row?.value).toBe("91");
   });
 });

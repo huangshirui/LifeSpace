@@ -122,7 +122,7 @@ describe("Content lifecycle and parent-bound file integrity",()=>{
     await expect(createContent(e,otherTarget,decision,{type:"file",value:{fileId}})).rejects.toMatchObject({code:"CONTENT_FILE_UNAVAILABLE"});
     const entry=await createContent(e,target,decision,{type:"file",value:{fileId}});
     expect(entry.value).toMatchObject({fileId,name:"sample.txt",size:5});
-    const stored=await e.DB.prepare("SELECT value_json,file_id FROM content_entries WHERE id=?").bind(entry.id).first<{value_json:string;file_id:string}>();
+    const stored=await e.DB.prepare("SELECT c.value_json,p.file_id FROM content_entries c JOIN content_file_links p ON p.content_entry_id=c.id WHERE c.id=?").bind(entry.id).first<{value_json:string;file_id:string}>();
     expect(JSON.parse(stored!.value_json)).toEqual({fileId});
     expect(stored!.file_id).toBe(fileId);
     expect(await contentDownloadFile(e,target,entry.id)).toMatchObject({id:fileId,object_key:objectKey});

@@ -1,0 +1,84 @@
+{
+  "text": {
+    "name": "Text",
+    "description": "Plain textual content",
+    "normalizer": "text",
+    "inputSchema": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 20000
+    }
+  },
+  "file": {
+    "name": "File",
+    "description": "Parent-bound native file reference",
+    "normalizer": "file",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "fileId": {
+          "type": "string",
+          "pattern": "^fil_[a-f0-9]{32}$"
+        }
+      },
+      "required": [
+        "fileId"
+      ]
+    },
+    "responseSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "fileId": {
+          "type": "string",
+          "pattern": "^fil_[a-f0-9]{32}$"
+        },
+        "name": {
+          "type": "string"
+        },
+        "contentType": {
+          "type": "string"
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "fileId",
+        "name",
+        "contentType",
+        "size",
+        "createdAt"
+      ]
+    },
+    "fileReferencePaths": [
+      "/fileId"
+    ]
+  },
+  "link": {
+    "name": "Link",
+    "description": "External HTTP(S) resource reference",
+    "normalizer": "http_url",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "url": {
+          "type": "string",
+          "format": "uri",
+          "pattern": "^https?://",
+          "maxLength": 2048
+        }
+      },
+      "required": [
+        "url"
+      ]
+    }
+  }
+}

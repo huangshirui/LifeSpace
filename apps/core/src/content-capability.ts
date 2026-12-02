@@ -7,7 +7,7 @@ import { isContentKind, normalizeContentValue, type ContentKind } from "./conten
 export { normalizeContentValue } from "./content-types";
 export type { ContentKind } from "./content-types";
 export type ContentTarget = { spaceId: string; modelKey: string; recordId: string; parentVersion: number };
-type Value = { value_json: string; file_id: string | null };
+type Value = { value_json: string; projected_file_id: string | null };
 type Entry = Value & {
   id: string; kind: ContentKind; title: string | null; sort_order: number; version: number;
   created_at: string; updated_at: string;
@@ -43,12 +43,15 @@ function version(value: unknown): number {
   return Number(value);
 }
 function assertEntryId(id:string){if(!ID.test(id))throw new ApiError("RESOURCE_NOT_FOUND","Content entry not found",404);}
-const select = "SELECT c.*,f.name AS file_name,f.content_type AS file_content_type,f.size_bytes AS file_size,f.created_at AS file_created_at FROM content_entries c LEFT JOIN files f ON f.id=c.file_id AND f.space_id=c.space_id AND f.status='ready' AND f.encryption_key_version IS NULL WHERE c.space_id=? AND c.parent_model_key=? AND c.parent_record_id=? AND c.deleted_at IS NULL AND "+parentWhere;
+const select = "SELECT c.*,p.file_id AS projected_file_id,f.name AS file_name,f.content_type AS file_content_type,f.size_bytes AS file_size,f.created_at AS file_created_at FROM content_json_entries c LEFT JOIN content_file_links p ON p.content_entry_id=c.id AND p.reference_path='/fileId' AND c.kind='file' LEFT JOIN files f ON f.id=p.file_id AND f.space_id=c.space_id AND f.status='ready' AND f.encryption_key_version IS NULL WHERE c.space_id=? AND c.parent_model_key=? AND c.parent_record_id=? AND c.deleted_at IS NULL AND "+parentWhere;
 function dto(row:Entry,t:ContentTarget){
-  const value:unknown=row.kind!=="file"?JSON.parse(row.value_json):{
-    fileId:row.file_id,name:row.file_name,contentType:row.file_content_type,size:row.file_size,createdAt:row.file_created_at
-  };
-  if(row.kind==="file"&&(!row.file_id||row.file_size===null||!row.file_name)) throw new ApiError("CONTENT_FILE_UNAVAILABLE","Content file is unavailable",409);
+  const raw:unknown=JSON.parse(row.value_json);
+  let value:unknown=raw;
+  if(row.kind==="file"){
+    const fileId=raw&&typeof raw==="object"&&"fileId" in raw?raw.fileId:null;
+    if(typeof fileId!=="string"||fileId!==row.projected_file_id||row.file_size===null||!row.file_name)throw new ApiError("CONTENT_FILE_UNAVAILABLE","Content file is unavailable",409);
+    value={fileId,name:row.file_name,contentType:row.file_content_type,size:row.file_size,createdAt:row.file_created_at};
+  }
   return {id:row.id,parent:{modelKey:t.modelKey,recordId:t.recordId},type:row.kind,title:row.title,value,sortOrder:row.sort_order,version:row.version,
     createdAt:row.created_at,updatedAt:row.updated_at,
     createdBy:{principal:{type:row.created_by_principal_type,id:row.created_by_principal_id,displayName:row.created_by_principal_name_snapshot},actor:{type:row.created_by_actor_type,id:row.created_by_actor_id}},
@@ -94,7 +97,9 @@ function audit(env:Bindings,t:ContentTarget,d:ModelAccessDecision,id:string,oper
 async function commit(env:Bindings,statements:D1PreparedStatement[]){
   try{
     const r=await env.DB.batch(statements);
-    if(!r[0]?.meta.changes)throw new ApiError("VERSION_CONFLICT","Content or parent Record changed",409);
+    // INSTEAD OF view writes report zero direct changes. The next statement is
+    // a conditional audit insert tied to the unique mutation token.
+    if(!r[1]?.meta.changes)throw new ApiError("VERSION_CONFLICT","Content or parent Record changed",409);
   }catch(error){
     const message=error instanceof Error?error.message:String(error);
     if(message.includes("CONTENT_FILE_UNAVAILABLE"))throw new ApiError("CONTENT_FILE_UNAVAILABLE","File is not a ready Content upload for this parent",422);
@@ -108,8 +113,8 @@ export async function createContent(env:Bindings,t:ContentTarget,d:ModelAccessDe
   const v=normalizeContentValue(input.type,input.value),label=title(input.title),sort=input.sortOrder===undefined?0:order(input.sortOrder);
   const id="cnt_"+crypto.randomUUID().replaceAll("-",""),token=crypto.randomUUID(),now=new Date().toISOString();
   const {p,a,name}=attribution(d);
-  const stmt=env.DB.prepare("INSERT INTO content_entries(id,space_id,parent_model_key,parent_record_id,kind,title,value_json,text_value,file_id,link_url,sort_order,version,created_at,updated_at,created_by_principal_type,created_by_principal_id,created_by_principal_name_snapshot,created_by_actor_type,created_by_actor_id,updated_by_principal_type,updated_by_principal_id,updated_by_principal_name_snapshot,updated_by_actor_type,updated_by_actor_id,mutation_token) SELECT ?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE "+parentWhere)
-    .bind(id,...scope(t),input.type,label,v.value_json,v.text_value,v.file_id,v.link_url,sort,now,now,p.type,p.id,name,a.type,a.id,p.type,p.id,name,a.type,a.id,token,...parentArgs(t));
+  const stmt=env.DB.prepare("INSERT INTO content_json_entries(id,space_id,parent_model_key,parent_record_id,kind,title,value_json,sort_order,version,created_at,updated_at,created_by_principal_type,created_by_principal_id,created_by_principal_name_snapshot,created_by_actor_type,created_by_actor_id,updated_by_principal_type,updated_by_principal_id,updated_by_principal_name_snapshot,updated_by_actor_type,updated_by_actor_id,mutation_token) SELECT ?,?,?,?,?,?,?,?,1,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE "+parentWhere)
+    .bind(id,...scope(t),input.type,label,v.value_json,sort,now,now,p.type,p.id,name,a.type,a.id,p.type,p.id,name,a.type,a.id,token,...parentArgs(t));
   await commit(env,[stmt,...audit(env,t,d,id,"create",null,["type","title","value","sortOrder"],now,token)]);
   return dto(await get(env,t,id),t);
 }
@@ -124,17 +129,17 @@ export async function mutateContent(env:Bindings,t:ContentTarget,d:ModelAccessDe
   else{
     if("title" in input){add("title",title(input.title));fields.push("title");}
     if("sortOrder" in input){add("sort_order",order(input.sortOrder));fields.push("sortOrder");}
-    if("value" in input){const v=normalizeContentValue(old.kind,input.value);for(const [key,value] of Object.entries(v))add(key,value);fields.push("value");}
+    if("value" in input){const v=normalizeContentValue(old.kind,input.value);add("value_json",v.value_json);fields.push("value");}
   }
   if(!fields.length)throw new ApiError("INVALID_REQUEST","No Content changes supplied",400);
   sets.push("version=version+1");add("updated_at",now);add("updated_by_principal_type",p.type);add("updated_by_principal_id",p.id);add("updated_by_principal_name_snapshot",name);add("updated_by_actor_type",a.type);add("updated_by_actor_id",a.id);add("mutation_token",token);
-  const stmt=env.DB.prepare("UPDATE content_entries SET "+sets.join(",")+" WHERE space_id=? AND parent_model_key=? AND parent_record_id=? AND id=? AND version=? AND deleted_at IS NULL AND "+parentWhere).bind(...args,...scope(t),id,expected,...parentArgs(t));
+  const stmt=env.DB.prepare("UPDATE content_json_entries SET "+sets.join(",")+" WHERE space_id=? AND parent_model_key=? AND parent_record_id=? AND id=? AND version=? AND deleted_at IS NULL AND "+parentWhere).bind(...args,...scope(t),id,expected,...parentArgs(t));
   await commit(env,[stmt,...audit(env,t,d,id,remove?"delete":"update",expected,fields,now,token)]);
   return remove?null:dto(await get(env,t,id),t);
 }
 export async function contentDownloadFile(env:Bindings,t:ContentTarget,id:string){
   assertEntryId(id);
-  const row=await env.DB.prepare("SELECT f.id,f.name,f.content_type,f.size_bytes,f.created_at,f.object_key FROM content_entries c JOIN files f ON f.id=c.file_id AND f.space_id=c.space_id WHERE c.space_id=? AND c.parent_model_key=? AND c.parent_record_id=? AND c.id=? AND c.kind='file' AND c.deleted_at IS NULL AND f.status='ready' AND f.encryption_key_version IS NULL AND "+parentWhere)
+  const row=await env.DB.prepare("SELECT f.id,f.name,f.content_type,f.size_bytes,f.created_at,f.object_key FROM content_json_entries c JOIN content_file_links p ON p.content_entry_id=c.id AND p.reference_path='/fileId' AND p.file_id=json_extract(c.value_json,'$.fileId') JOIN files f ON f.id=p.file_id AND f.space_id=c.space_id WHERE c.space_id=? AND c.parent_model_key=? AND c.parent_record_id=? AND c.id=? AND c.kind='file' AND c.deleted_at IS NULL AND f.status='ready' AND f.encryption_key_version IS NULL AND "+parentWhere)
     .bind(...scope(t),id,...parentArgs(t)).first<{id:string;name:string;content_type:string;size_bytes:number;created_at:string;object_key:string}>();
   if(!row)throw new ApiError("FILE_NOT_FOUND","Content file not found",404);
   return row;

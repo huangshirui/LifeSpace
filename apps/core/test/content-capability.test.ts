@@ -15,7 +15,7 @@ describe("Content values",()=>{
     expect(()=>normalizeContentValue("link",{url})).toThrow();
   });
   it("accepts only a File id selector, never arbitrary URLs or metadata",()=>{
-    expect(normalizeContentValue("file",{fileId:"fil_"+"a".repeat(32)}).file_id).toBe("fil_"+"a".repeat(32));
+    expect(JSON.parse(normalizeContentValue("file",{fileId:"fil_"+"a".repeat(32)}).value_json)).toEqual({fileId:"fil_"+"a".repeat(32)});
     expect(()=>normalizeContentValue("file",{url:"https://example.com"})).toThrow();
     expect(()=>normalizeContentValue("file",{fileId:"fil_"+"a".repeat(32),name:"x"})).toThrow();
   });
