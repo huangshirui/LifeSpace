@@ -7,7 +7,7 @@ const html=readFileSync(new URL("../public/delegation.html",import.meta.url),"ut
 const script=readFileSync(new URL("../public/delegation.js",import.meta.url),"utf8");
 function harness(){
   const create=()=>({textContent:"",dataset:{},children:[],hidden:false,disabled:false,
-    classList:{toggle(){}},append(...items){this.children.push(...items);},replaceChildren(){this.children=[];},addEventListener(){}});
+    handlers:{},classList:{toggle(name,force){if(name==="hidden")this.owner.hidden=force;}},append(...items){this.children.push(...items);},replaceChildren(){this.children=[];},addEventListener(type,fn){this.handlers[type]=fn;},focus(){}});
   const radioGroup=(values,first)=>values.map(value=>({
     value,disabled:false,_checked:value===first,handlers:{},
     get checked(){return this._checked;},
@@ -16,16 +16,17 @@ function harness(){
   }));
   const groupByRadio=new Map();
   const nodes=new Map([...html.matchAll(/\bid="([^"]+)"/gu)].map(m=>[m[1],create()]));
+  for(const node of nodes.values())node.classList.owner=node;
   const radios=radioGroup(["once","timed","until_revoked"],"once");
   const durations=radioGroup(["60","1440","10080"],null);
   for(const group of [radios,durations])for(const radio of group)groupByRadio.set(radio,group);
   const groupFor=s=>s.includes('name="delegation-duration"')?durations:radios;
-  const calls=[];
-  const context={URL,location:{href:"https://account.example.test/delegation?request_id=arq_"+"a".repeat(32)},
-    document:{getElementById:id=>nodes.get(id),createElement:create,
+  const calls=[],timers=new Map();let nextTimer=0,closeCalls=0;
+  const context={URL,setInterval:fn=>{timers.set(++nextTimer,fn);return nextTimer;},clearInterval:id=>timers.delete(id),window:{close(){closeCalls++;}},location:{href:"https://account.example.test/delegation?request_id=arq_"+"a".repeat(32)},
+    document:{title:"授权确认 · LifeSpace",getElementById:id=>nodes.get(id),createElement:create,
       querySelector:s=>s.endsWith(":checked")?groupFor(s).find(r=>r.checked):groupFor(s).find(r=>s.includes('value="'+r.value+'"')),
       querySelectorAll:groupFor},
-    confirm:()=>true,fetch:async(path,options)=>{calls.push({path,options});return {ok:true,json:async()=>({data:{status:"approved"}})};}};
+    confirm:()=>true,fetch:async(path,options)=>{calls.push({path,options});return {ok:true,json:async()=>({data:{status:path.endsWith("/deny")?"denied":"approved"}})};}};
   runInNewContext(script.replace(/^import .*\n/u,"").replace(/\ninit\(\);\s*$/u,""),context);
   const set=(ops,presentation)=>runInNewContext("record = "+JSON.stringify({
     operations:ops,presentation,status:"pending",agentId:"agt_"+"a".repeat(32),applicationId:"app_"+"b".repeat(32),
@@ -34,7 +35,7 @@ function harness(){
   })+";csrf='test-csrf';fill(record,{displayName:'Test User'});updateLifetime();",context);
   const choose=mode=>{radios.forEach(r=>r.checked=r.value===mode);runInNewContext("updateLifetime()",context);};
   const chooseDuration=value=>{const radio=durations.find(r=>r.value===value);radio.checked=true;radio.handlers.click();};
-  return {nodes,radios,durations,context,set,choose,chooseDuration,calls};
+  return {nodes,radios,durations,context,set,choose,chooseDuration,calls,timers,tick(){for(const fn of [...timers.values()])fn();},get closeCalls(){return closeCalls;}};
 }
 test("read-only composite approval uses projected model labels and exact once semantics",()=>{
   const h=harness();
@@ -142,4 +143,50 @@ test("named subjects are clean and exact IDs remain in details; relation writes 
   assert.equal(entries[1].children[1].textContent,"变更");
   assert.match(h.nodes.get("operation-warning").textContent,/创建列出的语义关系/u);
   assert.doesNotMatch(h.nodes.get("operation-warning").textContent,/影响多条记录/u);
+});
+
+test("fresh approved result has independent title, exact selected lifetime and five second close fallback",async()=>{
+  const h=harness();
+  h.set([{modelKey:"activity",operation:"query"}]);
+  h.chooseDuration("1440");
+  await runInNewContext("decide(true)",h.context);
+  assert.equal(h.context.document.title,"授权成功 · LifeSpace");
+  assert.equal(h.nodes.get("done-lifetime").textContent,"24 小时");
+  assert.equal(h.nodes.get("request-heading").hidden,true);
+  assert.match(h.nodes.get("close-countdown").textContent,/5 秒/u);
+  for(let i=0;i<4;i++)h.tick();
+  assert.equal(h.closeCalls,0);
+  h.tick();
+  assert.equal(h.closeCalls,1);
+  assert.equal(h.timers.size,0);
+  assert.equal(h.nodes.get("done").hidden,false);
+  assert.match(h.nodes.get("close-hint").textContent,/手动关闭/u);
+  assert.equal(h.context.location.href,"https://account.example.test/delegation?request_id=arq_"+"a".repeat(32));
+});
+test("fresh denied result can cancel auto close and manually close",async()=>{
+  const h=harness();
+  h.set([{modelKey:"activity",operation:"query"}]);
+  await runInNewContext("decide(false)",h.context);
+  assert.equal(h.context.document.title,"授权已拒绝 · LifeSpace");
+  assert.equal(h.nodes.get("done-lifetime-row").hidden,true);
+  assert.match(h.nodes.get("done-message").textContent,/未产生授权/u);
+  h.nodes.get("stay-page").handlers.click();
+  for(let i=0;i<6;i++)h.tick();
+  assert.equal(h.closeCalls,0);
+  h.nodes.get("close-page").handlers.click();
+  assert.equal(h.closeCalls,1);
+});
+test("historical result does not close automatically or invent lifetime; errors never close",()=>{
+  const h=harness();
+  h.set([{modelKey:"activity",operation:"query"}]);
+  runInNewContext('finish("approved")',h.context);
+  assert.equal(h.timers.size,0);
+  assert.equal(h.nodes.get("done-lifetime-row").hidden,true);
+  runInNewContext('error("expired",true)',h.context);
+  assert.equal(h.context.document.title,"授权已过期 · LifeSpace");
+  assert.equal(h.timers.size,0);
+  runInNewContext('error("failed")',h.context);
+  assert.equal(h.context.document.title,"授权失败 · LifeSpace");
+  assert.equal(h.timers.size,0);
+  assert.match(html,/<title>授权确认 · LifeSpace<\/title>/u);
 });
