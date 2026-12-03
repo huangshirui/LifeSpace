@@ -278,7 +278,7 @@ async function liveConsent(env: Bindings, row: RequestRow, binding: Binding, sel
       }),
     });
   } catch { throw new ApiError("OAUTH_UNAVAILABLE", "Current OAuth authorization cannot be verified", 503); }
-  const result = response.ok ? await response.json<{data?:{active?:boolean;scopes?:unknown}}>().catch(()=>null) : null;
+  const result = response.ok ? await response.json<{data?:{active?:boolean;scopes?:unknown;presentation?:{clientName?:unknown;applicationName?:unknown;agentName?:unknown;verifiedVendor?:unknown}}}>().catch(()=>null) : null;
   const scopes = result?.data?.scopes;
   if (result?.data?.active !== true || !Array.isArray(scopes)) {
     throw new ApiError("OAUTH_AUTHORIZATION_REVOKED", "OAuth authorization is unavailable", 403);
@@ -294,7 +294,26 @@ async function liveConsent(env: Bindings, row: RequestRow, binding: Binding, sel
     const current=await serverOperation(env,binding.resource,row.source_space_id,op!.modelKey,op!.operation,cache);
     if (current!==required) throw fail();
   }
-  return scopes as string[];
+  return {scopes:scopes as string[],cache,identityPresentation:result.data.presentation};
+}
+
+// Projection only for an already verified Account request. Reuse the exact
+// current model descriptors from liveConsent; no extra per-operation lookups.
+const presentationName=(value:unknown,max=200):string|null=>typeof value==="string"&&value.trim()&&value.length<=max?value:null;
+async function accountPresentation(env:Bindings,row:RequestRow,binding:Binding,live:Awaited<ReturnType<typeof liveConsent>>){
+  const space=await env.DB.prepare("SELECT name FROM spaces WHERE id=? AND deleted_at IS NULL").bind(row.source_space_id).first<{name:string}>();
+  const identity=live.identityPresentation;
+  return {
+    clientName:presentationName(identity?.clientName),applicationName:presentationName(identity?.applicationName),
+    agentName:presentationName(identity?.agentName),verifiedVendor:false,spaceName:presentationName(space?.name),
+    operations:requestedOperations(binding).map(op=>{
+      const model=live.cache.models.get(op.modelKey);
+      const action=ACTION.exec(op.operation);
+      return {modelKey:op.modelKey,operation:op.operation,access:accessOf(op.operation,op.requestedAccess),
+        modelName:op.modelKey===PERSON_MODEL?"人物":presentationName(model?.definition.display.singular),
+        operationName:action?presentationName(model?.definition.actions?.[action[1]]?.title)??action[1]:op.operation};
+    }),
+  };
 }
 function assertAgentOwner(principal: Principal, row: RequestRow, binding: Binding) {
   const x=agent(principal);
@@ -540,10 +559,11 @@ export function registerOAuthDelegationRoutes(app: App): void {
   app.get("/api/v1/me/oauth/delegation-requests/:requestId",async c=>{
     const loaded=await load(c.env,c.req.param("requestId"));
     assertAccountOwner(c.get("principal"),c.env,loaded.row);
-    await liveConsent(c.env,loaded.row,loaded.binding);
+    const live=await liveConsent(c.env,loaded.row,loaded.binding);
+    const presentation=await accountPresentation(c.env,loaded.row,loaded.binding,live);
     c.header("Cache-Control","no-store");
-    return c.json(success(summary(loaded.row,loaded.binding,
-      statusOf(loaded.row)==="approved"?await delegationIds(c.env,loaded.row.id):new Map(),loaded.items)));
+    return c.json(success({...summary(loaded.row,loaded.binding,
+      statusOf(loaded.row)==="approved"?await delegationIds(c.env,loaded.row.id):new Map(),loaded.items),presentation}));
   });
   app.post("/api/v1/me/oauth/delegation-requests/:requestId/:decision",async c=>{
     const loaded=await load(c.env,c.req.param("requestId"));
@@ -562,7 +582,7 @@ export function registerOAuthDelegationRoutes(app: App): void {
     }
     const current=statusOf(loaded.row);
     if (current!=="pending") throw new ApiError("AUTHORIZATION_REQUEST_NOT_PENDING","Approval is no longer pending",409);
-    const scopes=await liveConsent(c.env,loaded.row,loaded.binding);
+    const {scopes}=await liveConsent(c.env,loaded.row,loaded.binding);
     const now=new Date().toISOString();
     if (!isApprove) {
       await c.env.DB.prepare(
