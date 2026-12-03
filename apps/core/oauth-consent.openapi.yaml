@@ -276,19 +276,8 @@ components:
             additionalProperties: false
             required: [modelKey, operation, access, modelName, operationName]
             properties:
-              modelKey: { type: string, pattern: '^[a-z][a-z0-9_]{1,62}
-    oauthAgentCoreBearer:
-      type: http
-      scheme: bearer
-      bearerFormat: JWT
-      description: Identity-signed <=60s exact OAuth MCP Agent token, not public OAuth bearer.
-    accountUserBearer:
-      type: http
-      scheme: bearer
-      bearerFormat: JWT
-      description: Identity-issued user JWT for configured Account Application only; never an OAuth Client credential.
- }
-              operation: { type: string, maxLength: 90, description: Canonical operation identifier including action:key; never a display label. }
+              modelKey: { type: string, pattern: '^[a-z][a-z0-9_]{1,62}$' }
+              operation: { type: string, maxLength: 90, description: 'Canonical operation identifier including action:key; never a display label.' }
               access: { type: string, enum: [read, write] }
               modelName: { type: [string, 'null'], maxLength: 200 }
               operationName: { type: string, maxLength: 200, description: Canonical standard operation identifier or declared Action title with exact key fallback. }
