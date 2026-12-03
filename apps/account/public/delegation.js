@@ -1,4 +1,3 @@
-import { displayModelName } from "./capability-labels.js";
 const $ = id => document.getElementById(id);
 const REQUEST = /^arq_[a-f0-9]{32}$/u;
 const labels = {content_list:"查看补充内容",content_create:"添加补充内容",content_update:"修改补充内容",content_delete:"删除补充内容",content_file_read:"下载内容附件",content_file_upload:"上传内容附件",get:"读取单条记录",query:"查询记录",file_read:"读取记录附件",file_upload:"上传附件（创建及完成上传会话）",create:"创建记录",update:"修改记录",delete:"删除记录",relation_create:"创建语义关系",relation_get:"读取语义关系",relation_query:"查询语义关系",relation_delete:"删除语义关系（不删除记录）"};
@@ -6,7 +5,9 @@ const readOps=new Set(["get","query","file_read","content_list","content_file_re
 const deleteOps=new Set(["delete","content_delete","relation_delete"]);
 const writeOps=new Set(["create","update","file_upload","content_create","content_update","content_file_upload","relation_create"]);
 const uploadOps=new Set(["file_upload","content_file_upload"]);
-const operationLabel=operation=>Object.hasOwn(labels,operation)?labels[operation]:operation;
+const operationLabel=item=>Object.hasOwn(labels,item.operation)?labels[item.operation]:
+  item.operationName&&item.operationName!==item.operation?item.operationName:"执行 "+item.operation;
+const operationAccess=item=>item.access??(readOps.has(item.operation)?"read":writeOps.has(item.operation)||deleteOps.has(item.operation)?"write":null);
 const shortId=value=>value.slice(0,4)+"…"+value.slice(-8);
 function clientLabel(value){
   try {const url=new URL(value);if(url.protocol==="https:")return url.host;}catch {}
@@ -14,11 +15,11 @@ function clientLabel(value){
 }
 function riskSummary(items){
   const ops=items.map(item=>item.operation);
-  const hasRead=ops.some(op=>readOps.has(op));
-  const hasWrite=ops.some(op=>writeOps.has(op));
+  const hasRead=items.some(item=>operationAccess(item)==="read");
+  const hasWrite=items.some(item=>operationAccess(item)==="write"&&!deleteOps.has(item.operation));
   const hasDelete=ops.some(op=>deleteOps.has(op));
-  const hasUnknown=ops.some(op=>!readOps.has(op)&&!writeOps.has(op)&&!deleteOps.has(op));
-  const onlyRead=ops.length>0&&ops.every(op=>readOps.has(op));
+  const hasUnknown=items.some(item=>operationAccess(item)===null);
+  const onlyRead=items.length>0&&items.every(item=>operationAccess(item)==="read")&&!hasDelete;
   const notes=[];
   if(onlyRead)notes.push("本次仅允许读取上述数据，不包含新增、修改或删除。");
   else {
@@ -35,7 +36,7 @@ function riskSummary(items){
 const id = new URL(location.href).searchParams.get("request_id");
 let csrf = "", busy = false, record = null;
 const chosenMode=()=>document.querySelector('input[name="delegation-mode"]:checked')?.value||"once";
-const requestedOperations=()=>record?.operations??(record?[{modelKey:record.modelKey,operation:record.operation}]:[]);
+const requestedOperations=()=>record?.presentation?.operations??record?.operations??(record?[{modelKey:record.modelKey,operation:record.operation}]:[]);
 function updateLifetime(){
   const once=document.querySelector('input[name="delegation-mode"][value="once"]');
   const timed=document.querySelector('input[name="delegation-mode"][value="timed"]');
@@ -68,14 +69,16 @@ function error(message) {
 }
 function fill(request,user){
   const items=requestedOperations();
+  const presentation=request.presentation;
+  const named=(name,id)=>name?name+" · "+shortId(id):shortId(id);
   const fields={
     agent:request.agentId,application:request.applicationId,client:request.clientId,
     space:request.spaceId,resource:request.resource,reason:request.reason,
     expiry:new Date(request.expiresAt).toLocaleString("zh-CN"),
-    "client-label":clientLabel(request.clientId),
-    "space-label":shortId(request.spaceId),
-    "application-label":shortId(request.applicationId),
-    "agent-label":shortId(request.agentId),
+    "client-label":presentation?.clientName?presentation.clientName+" · "+clientLabel(request.clientId):clientLabel(request.clientId),
+    "space-label":named(presentation?.spaceName,request.spaceId),
+    "application-label":named(presentation?.applicationName,request.applicationId),
+    "agent-label":named(presentation?.agentName,request.agentId),
     "operation-count":items.length+" 项独立操作，仅限以下范围。",
   };
   for(const [key,value] of Object.entries(fields))$(key).textContent=value;
@@ -84,7 +87,7 @@ function fill(request,user){
   const groups=new Map();
   for(const item of items){
     if(!groups.has(item.modelKey))groups.set(item.modelKey,[]);
-    groups.get(item.modelKey).push(item.operation);
+    groups.get(item.modelKey).push(item);
     const code=document.createElement("code");
     code.textContent=item.modelKey+" / "+item.operation;
     exact.append(code);
@@ -92,11 +95,11 @@ function fill(request,user){
   for(const [modelKey,operations] of groups){
     const row=document.createElement("li");
     const model=document.createElement("strong");
-    model.textContent=displayModelName({key:modelKey});
+    model.textContent=operations[0].modelName||modelKey;
     const descriptions=document.createElement("ul");
-    for(const operation of operations){
+    for(const item of operations){
       const entry=document.createElement("li");
-      entry.textContent=operationLabel(operation);
+      entry.textContent=operationLabel(item);
       descriptions.append(entry);
     }
     row.append(model,descriptions);list.append(row);
@@ -105,15 +108,6 @@ function fill(request,user){
   $("operation-warning").textContent=risk.text;
   $("operation-warning").dataset.level=risk.level;
   $("user").textContent="已登录："+user.displayName;
-}
-async function resolveSpaceName(request){
-  // Optional presentation lookup only. Never use this list as an approval gate.
-  try {
-    const spaces=await call("/api/account/spaces");
-    const space=Array.isArray(spaces)&&spaces.find(item=>item.id===request.spaceId);
-    if(record===request&&space&&typeof space.name==="string"&&space.name.trim())
-      $("space-label").textContent=space.name+" · "+shortId(request.spaceId);
-  }catch {} // Exact identifier remains visible if metadata is unavailable.
 }
 function finish(status) {
   show("loading",false);show("error",false);show("content",false);show("done",true);
@@ -136,7 +130,6 @@ async function init(){
     fill(request,session.user);
     updateLifetime();
     show("loading",false);show("error",false);show("content",true);
-    void resolveSpaceName(request);
   } catch(e){error(e.message||"无法加载委托申请");}
 }
 async function decide(approve){
