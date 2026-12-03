@@ -2,6 +2,15 @@
 
 本文件只记录**已经成功发布到 production** 的变化。开发中、staging、PR 或 main 上的变化不得提前写成 production changelog。
 
+## 2026-12-03 (UTC+8) — Content JSON-only cleanup and standalone Delegation approval / 授权确认体验
+
+- **Verified release:** `eed0b252dd55a390e104f19bd8f956c7b8cc4d98`; [Platform Staging #47084433026](https://github.com/huangshirui/LifeSpace/actions/runs/47084433026), [Account Staging #47086542629](https://github.com/huangshirui/LifeSpace/actions/runs/47086542629), [Platform #47087243364](https://github.com/huangshirui/LifeSpace/actions/runs/47087243364), [Account #47089939429](https://github.com/huangshirui/LifeSpace/actions/runs/47089939429) all successful; exact main [Check #47081871804](https://github.com/huangshirui/LifeSpace/actions/runs/47081871804) passed. Cloudflare readback: Staging Identity V608/Core V728/Account V45; Production Identity V104/Core V166/Account V12, each 100% traffic.
+- **Versions:** Core 0.61.0/schema92 (91→92); Identity 0.19.0/schema20; active `mct_30667b9b76908ebb91b7df81d4a5b86d46f98908c352436af623c6e6fab7fb9e`; verifier reports 19 baseline-manifest models and no semantic model republished. APAC and production validation passed.
+- **Changed:** #683 removes Content compatibility columns, keeping canonical JSON and existing governed Change/File projection. #686/#687/#690/#693: authoritative names and exact operation metadata, standalone confirmation page, direct duration radios, distinct read/write/delete labels, state-specific browser titles and terminal result card. Fresh approve/deny attempts close after a cancelable 5-second countdown; blocked close retains manual fallback. Historical results and errors never auto-close. No authorization widening or untrusted return navigation.
+- **Acceptance:** Owner confirmed actual production authorization on 2026-12-03. Account automated regression tests 104/104 passed; no claim of separate manual testing of all browser/security/operation variants. Trusted Return URL #691 and MCP completion notification [Adapter #83](https://github.com/huangshirui/lifespace-adapters/issues/83) remain follow-ups, not deployed. Other Content and consumer acceptance remains independent.
+
+---
+
 ## 2026-12-03 (UTC+8) — Content JSON bridge、entity_ref query and Delegation confirmation
 
 - **Verified:** [Platform #47029383520](https://github.com/huangshirui/LifeSpace/actions/runs/47029383520) at `fba334e79dbb82e0c1629a839b0aceabef88d453`; exact [Staging #47015576780](https://github.com/huangshirui/LifeSpace/actions/runs/47015576780); [Account Staging #47028181777](https://github.com/huangshirui/LifeSpace/actions/runs/47028181777) and [Account Production #47075425265](https://github.com/huangshirui/LifeSpace/actions/runs/47075425265) succeeded. All three platform jobs passed including APAC and production migration/verification.
