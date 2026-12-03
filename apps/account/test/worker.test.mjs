@@ -13,6 +13,11 @@ const dlg = "dlg_" + "e".repeat(32);
 
 function fixture(requestedScopes = ["resources:read"], delegationOperation = "create", presentation = undefined) {
   const calls = [];
+  const selected=Array.isArray(delegationOperation)?delegationOperation:[{modelKey:"task",operation:delegationOperation}];
+  const defaultPresentation={clientName:null,applicationName:null,agentName:null,spaceName:null,verifiedVendor:false,
+    operations:selected.map(item=>({...item,modelName:null,operationName:item.operation,
+      access:["get","query","file_read","content_list","content_file_read","relation_get","relation_query"].includes(item.operation)?"read":"write"}))};
+  const projection=presentation===undefined?defaultPresentation:presentation;
   const identity = {
     fetch: async (req) => {
       const path = new URL(req.url).pathname;
@@ -45,7 +50,7 @@ function fixture(requestedScopes = ["resources:read"], delegationOperation = "cr
         clientId:"ocli_client1", resource:"https://mcp.example.test/mcp/tasks",
         ...(Array.isArray(delegationOperation)?{operations:delegationOperation}
           :{modelKey:"task",operation:delegationOperation}),
-        ...(presentation===undefined?{}:{presentation}),
+        ...(projection===null?{}:{presentation:projection}),
         reason:"Create one authorized task",
         expiresAt:"2030-11-08T12:00:00.000Z",
       } });
@@ -326,7 +331,7 @@ test("Account previews Core file_read/file_upload requests and preserves file up
     assert.deepEqual(t.calls.filter(x=>x.service==="core-approval").at(-1).payload,mode);
   }
   // A forged or future operation is rejected, not silently granted preview access.
-  const invalid=fixture(["resources:read"],"not_a_model_operation");
+  const invalid=fixture(["resources:read"],"not_a_model_operation",null);
   const refused=await invalid.request("/api/delegation/request?request_id="+arq);
   assert.equal(refused.status,502);
   assert.equal((await refused.json()).error.code,"CORE_INVALID_RESPONSE");
@@ -532,6 +537,8 @@ test("Account forwards exact dynamic Action metadata and rejects mismatched or m
     const forged=fixture(["resources:read","resources:write"],operation.operation,invalid);
     assert.equal((await forged.request("/api/delegation/request?request_id="+arq)).status,502);
   }
+  const missing=fixture(["resources:read","resources:write"],operation.operation,null);
+  assert.equal((await missing.request("/api/delegation/request?request_id="+arq)).status,502);
   const malformed=fixture(["resources:write"],"action::complete");
   assert.equal((await malformed.request("/api/delegation/request?request_id="+arq)).status,502);
 });
