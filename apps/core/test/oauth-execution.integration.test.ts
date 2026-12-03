@@ -111,6 +111,9 @@ async function fixture() {
         active: active && (pathname !== "/introspection/v1/oauth-delegation-authorizations"
           || delegationEnabled), scopes: consentScopes, userId: oauthUser,
         allowUserAuthorization: delegationEnabled,
+        ...(pathname==="/introspection/v1/oauth-delegation-authorizations"&&active&&delegationEnabled?{
+          presentation:{clientName:"Fixture Client",applicationName:"Fixture Application",agentName:"Fixture Agent",verifiedVendor:false},
+        }:{}),
       } });
     } },
   };
@@ -804,6 +807,16 @@ describe("OAuth MCP Agent Direct execution: Core fail-closed route and Space bou
     });
     expect(actionRequested.status).toBe(201);
     const actionArq=await actionRequested.json() as {data:{id:string;approvalUrl:string}};
+    const actionPreview=await f.accountRequest("GET","/api/v1/me/oauth/delegation-requests/"+actionArq.data.id);
+    expect(actionPreview.status).toBe(200);
+    const actionPresentation=(await actionPreview.json() as {data:{presentation:unknown}}).data.presentation;
+    expect(actionPresentation).toMatchObject({
+      clientName:"Fixture Client",applicationName:"Fixture Application",agentName:"Fixture Agent",
+      verifiedVendor:false,spaceName:"Authorized OAuth Space",
+      operations:[{modelKey:"task",operation:"action:complete",access:"write",operationName:"complete",modelName:expect.any(String)}],
+    });
+    expect((await f.accountRequest("GET","/api/v1/me/oauth/delegation-requests/"+actionArq.data.id,undefined,"usr_other")).status).toBe(404);
+
     expect((await f.trustedRequest("POST",
       "/api/v1/spaces/"+f.space+"/authorization-requests/"+actionArq.data.id+"/confirm",
       {principalUserId:f.oauthUser})).status).toBe(404);

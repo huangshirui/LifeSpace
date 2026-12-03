@@ -1,22 +1,68 @@
 const $ = id => document.getElementById(id);
 const REQUEST = /^arq_[a-f0-9]{32}$/u;
 const labels = {content_list:"查看补充内容",content_create:"添加补充内容",content_update:"修改补充内容",content_delete:"删除补充内容",content_file_read:"下载内容附件",content_file_upload:"上传内容附件",get:"读取单条记录",query:"查询记录",file_read:"读取记录附件",file_upload:"上传附件（创建及完成上传会话）",create:"创建记录",update:"修改记录",delete:"删除记录",relation_create:"创建语义关系",relation_get:"读取语义关系",relation_query:"查询语义关系",relation_delete:"删除语义关系（不删除记录）"};
+const readOps=new Set(["get","query","file_read","content_list","content_file_read","relation_get","relation_query"]);
+const deleteOps=new Set(["delete","content_delete","relation_delete"]);
+const writeOps=new Set(["create","update","file_upload","content_create","content_update","content_file_upload","relation_create"]);
+const uploadOps=new Set(["file_upload","content_file_upload"]);
+// Generic language fallback for existing untitled Actions, not a model or permission registry.
+const actionVerbs=Object.freeze({complete:"完成",cancel:"取消",reopen:"重新打开",pause:"暂停",resume:"恢复",achieve:"达成",abandon:"放弃",fulfill:"实现",archive:"归档",restore:"恢复",retire:"退役"});
+function operationLabel(item){
+  if(Object.hasOwn(labels,item.operation))return labels[item.operation];
+  if(item.operation.startsWith("action:")){
+    const key=item.operation.slice(7);
+    if(item.operationName&&item.operationName!==key&&item.operationName!==item.operation)return item.operationName;
+    return Object.hasOwn(actionVerbs,key)?actionVerbs[key]+"（"+key+"）":"执行业务操作："+key;
+  }
+  return item.operationName&&item.operationName!==item.operation?item.operationName:"执行 "+item.operation;
+}
+const operationAccess=item=>item.access??(readOps.has(item.operation)?"read":writeOps.has(item.operation)||deleteOps.has(item.operation)?"write":null);
+const shortId=value=>value.slice(0,4)+"…"+value.slice(-8);
+function clientLabel(value){
+  try {const url=new URL(value);if(url.protocol==="https:")return url.host;}catch {}
+  return "第三方 OAuth 客户端";
+}
+function riskSummary(items){
+  const ops=items.map(item=>item.operation);
+  const hasRead=items.some(item=>operationAccess(item)==="read");
+  const hasWrite=items.some(item=>operationAccess(item)==="write"&&!deleteOps.has(item.operation));
+  const hasDelete=ops.some(op=>deleteOps.has(op));
+  const hasUnknown=items.some(item=>operationAccess(item)===null);
+  const onlyRead=items.length>0&&items.every(item=>operationAccess(item)==="read")&&!hasDelete;
+  const notes=[];
+  if(onlyRead)notes.push("本次仅允许读取上述数据，不包含新增、修改或删除。");
+  else {
+    if(hasRead)notes.push("允许读取列出的数据。");
+    if(hasWrite)notes.push("允许执行列出的写入操作，可能影响多条记录或附件。");
+    if(ops.includes("delete"))notes.push("包含删除记录权限，删除后可能无法恢复。");
+    if(ops.includes("content_delete"))notes.push("包含删除补充内容权限。");
+    if(ops.includes("relation_delete"))notes.push("包含删除语义关系权限，不包含因此删除记录的权限。");
+    if(hasUnknown)notes.push("包含其他操作，请核对精确操作与实际影响。");
+  }
+  if(items.some(item=>item.modelKey.startsWith("health_")))notes.push("涉及健康相关数据，请确认你愿意共享列出的信息。");
+  return {text:notes.join(" "),level:hasDelete||hasUnknown?"danger":hasWrite?"caution":"read"};
+}
 const id = new URL(location.href).searchParams.get("request_id");
 let csrf = "", busy = false, record = null;
 const chosenMode=()=>document.querySelector('input[name="delegation-mode"]:checked')?.value||"once";
-const requestedOperations=()=>record?.operations??(record?[{modelKey:record.modelKey,operation:record.operation}]:[]);
+const requestedOperations=()=>record?.presentation?.operations??record?.operations??(record?[{modelKey:record.modelKey,operation:record.operation}]:[]);
 function updateLifetime(){
   const once=document.querySelector('input[name="delegation-mode"][value="once"]');
   const timed=document.querySelector('input[name="delegation-mode"][value="timed"]');
-  const upload=requestedOperations().some(item=>["file_upload","content_file_upload"].includes(item.operation));
+  const items=requestedOperations();
+  const upload=items.some(item=>uploadOps.has(item.operation));
   if(once){once.disabled=upload;if(upload&&once.checked&&timed)timed.checked=true;}
   const mode=chosenMode();
   $("duration").disabled=mode!=="timed";
-  $("approve").textContent=mode==="once"?"允许这一次":mode==="timed"?"允许限时操作":"允许长期操作";
-  $("lifetime-warning").textContent=mode==="once"?(requestedOperations().length>1?"每项操作最多执行一次；批准后 30 分钟内有效。":"仅一次执行；批准后 30 分钟内有效。")
-    :mode==="timed"?"授权期间可反复执行上述模型操作，直到过期或被你撤销。"
-    :"高权限提醒：此授权不会自动过期，Agent 可持续执行上述模型操作，直到你主动撤销。";
-  if(upload)$("lifetime-warning").textContent+=" 上传需要创建及完成两个步骤，不支持一次性委托。此授权不包含记录创建或修改。";
+  show("duration-options",mode==="timed");
+  $("once-description").textContent=upload?"上传需要多个步骤，不支持仅本次授权。":items.length>1?"每项操作最多执行一次，批准后 30 分钟内有效。":"最多执行一次，批准后 30 分钟内有效。";
+  const duration=$("duration").selectedOptions[0].textContent;
+  $("approve").textContent=mode==="once"?"仅允许本次":mode==="timed"?"允许 "+duration:"允许长期授权";
+  $("lifetime-warning").textContent=mode==="once"?(items.length>1?"每项操作最多执行一次；批准后 30 分钟内有效。":"批准后 30 分钟内可执行一次。")
+    :mode==="timed"?"批准后 "+duration+" 内可重复执行上述操作，直到到期或被你撤销。"
+    :"此授权不会自动过期，Agent 可持续执行上述操作，直到你主动撤销。";
+  $("lifetime-warning").classList.toggle("approval-long-term",mode==="until_revoked");
+  if(upload)$("lifetime-warning").textContent+=" 上传权限本身不包含记录创建或修改；其他操作以上方清单为准。";
 }
 const show = (key,yes) => $(key).classList.toggle("hidden",!yes);
 async function call(path,options={}) {
@@ -32,29 +78,52 @@ function error(message) {
 }
 function fill(request,user){
   const items=requestedOperations();
-  const models=[...new Set(items.map(x=>x.modelKey))];
-  const fields = {
+  const presentation=request.presentation;
+  const named=(name,id)=>name?name+" · "+shortId(id):shortId(id);
+  const fields={
     agent:request.agentId,application:request.applicationId,client:request.clientId,
-    space:request.spaceId,resource:request.resource,model:models.join("、"),
-    operation:items.length===1?(labels[items[0].operation]||items[0].operation):items.length+" 项独立操作",
-    reason:request.reason,expiry:new Date(request.expiresAt).toLocaleString(),
+    space:request.spaceId,resource:request.resource,reason:request.reason,
+    expiry:new Date(request.expiresAt).toLocaleString("zh-CN"),
+    "client-label":presentation?.clientName?presentation.clientName+" · "+clientLabel(request.clientId):clientLabel(request.clientId),
+    "space-label":named(presentation?.spaceName,request.spaceId),
+    "application-label":named(presentation?.applicationName,request.applicationId),
+    "agent-label":named(presentation?.agentName,request.agentId),
+    "operation-count":items.length+" 项独立操作，仅限以下范围。",
   };
   for(const [key,value] of Object.entries(fields))$(key).textContent=value;
-  const list=$("operations-list");
-  list.replaceChildren();
+  const list=$("operations-list"),exact=$("exact-operations");
+  list.replaceChildren();exact.replaceChildren();
+  const groups=new Map();
   for(const item of items){
-    const row=document.createElement("li");
-    row.textContent=item.modelKey+" · "+(labels[item.operation]||item.operation);
-    list.append(row);
+    if(!groups.has(item.modelKey))groups.set(item.modelKey,[]);
+    groups.get(item.modelKey).push(item);
+    const code=document.createElement("code");
+    code.textContent=item.modelKey+" / "+item.operation;
+    exact.append(code);
   }
+  for(const [modelKey,operations] of groups){
+    const row=document.createElement("li");
+    const model=document.createElement("strong");
+    model.textContent=operations[0].modelName||modelKey;
+    const descriptions=document.createElement("ul");
+    for(const item of operations){
+      const entry=document.createElement("li");
+      entry.textContent=operationLabel(item);
+      descriptions.append(entry);
+    }
+    row.append(model,descriptions);list.append(row);
+  }
+  const risk=riskSummary(items);
+  $("operation-warning").textContent=risk.text;
+  $("operation-warning").dataset.level=risk.level;
   $("user").textContent="已登录："+user.displayName;
 }
 function finish(status) {
   show("loading",false);show("error",false);show("content",false);show("done",true);
   $("done-title").textContent=status==="approved"?"委托已获批准":"已拒绝本次委托";
   $("done-message").textContent=status==="approved"?
-    "已记录你选择的委托期限，仍须实时满足 OAuth、Space / Grant 与模型权限。你可以在授权管理页撤销。":
-    "本次申请未产生 Delegation。";
+    "已按你选择的期限批准所列操作。每次执行仍需通过当前权限检查，你可以在授权管理页撤销。":
+    "本次申请未产生授权。";
 }
 async function init(){
   if(!REQUEST.test(id||"")) {error("无效的委托确认链接");return;}
@@ -79,7 +148,7 @@ async function decide(approve){
   if(approve && mode!=="once"){
     const detail=mode==="timed"?"在 "+$("duration").selectedOptions[0].textContent+" 内可重复执行"
       :"长期有效，直到你主动撤销";
-    if(!confirm("确认允许这个 Agent "+detail+"？\\n它可以在授权范围内重复执行所选操作。"))return;
+    if(!confirm("确认允许这个 Agent "+detail+"？\n它可以在授权范围内重复执行所选操作。"))return;
   }
   busy=true;$("approve").disabled=true;$("deny").disabled=true;
   try{
@@ -94,6 +163,7 @@ async function decide(approve){
 }
 document.querySelectorAll('input[name="delegation-mode"]').forEach(el=>el.addEventListener("change",updateLifetime));
 updateLifetime();
+$("duration").addEventListener("change",updateLifetime);
 $("retry").addEventListener("click",()=>{show("error",false);show("loading",true);init();});
 $("approve").addEventListener("click",()=>decide(true));
 $("deny").addEventListener("click",()=>decide(false));

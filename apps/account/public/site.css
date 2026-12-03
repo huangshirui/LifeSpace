@@ -39,3 +39,67 @@
 .known-agent-fields input{width:100%;box-sizing:border-box;padding:10px;border:1px solid #cbd9e5;border-radius:8px}
 #known-agent-status{min-height:18px}
 @media(max-width:620px){.known-agent-fields{grid-template-columns:1fr}}
+
+
+/* Independent delegation approval: presentation only, scoped to this page. */
+.delegation-approval .main{max-width:680px;padding-top:32px;padding-bottom:32px}
+.delegation-approval .masthead{margin-bottom:22px}
+.delegation-approval .masthead h1{margin:0 0 8px;font-size:28px}
+.delegation-approval .masthead p{font-size:14px;color:#536a80}
+.delegation-approval .card{padding:20px 24px;margin-bottom:12px;box-shadow:none}
+.delegation-approval .section-title{margin-bottom:12px}
+.delegation-approval .section-title h2,.delegation-approval .modes legend{font-size:17px;color:#192c3f;font-weight:700}
+.delegation-approval .section-title p,.approval-muted{font-size:12px;color:#526a80;line-height:1.6}
+.approval-client{display:flex;align-items:center;gap:12px;min-width:0}
+.approval-client>div{min-width:0}
+.approval-client h2{margin:0;font-size:19px;overflow-wrap:anywhere}
+.approval-client p{margin:4px 0 0;font-size:14px;color:#526a80}
+.approval-client svg{width:25px;height:25px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.approval-summary{margin:14px 0;display:grid;gap:9px}
+.approval-summary>div{display:grid;grid-template-columns:90px minmax(0,1fr);gap:10px;align-items:baseline;font-size:14px}
+.approval-summary dt{color:#526a80}
+.approval-summary dd{margin:0;font-weight:600;overflow-wrap:anywhere}
+.approval-reason{background:#f4f7fa;border-radius:10px;padding:12px 14px}
+.approval-reason h3{font-size:13px;margin:0 0 5px;color:#35516b}
+.approval-reason p{font-size:14px;line-height:1.65;margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
+.approval-reason .approval-muted{font-size:12px;margin-top:6px}
+.delegation-approval .approval-operations{list-style:none;margin:0;padding:0;border:1px solid #e1e9f1;border-radius:10px}
+.delegation-approval .approval-operations>li{display:grid;grid-template-columns:minmax(110px,1fr) minmax(0,1.7fr);gap:12px;padding:12px 14px;border-bottom:1px solid #e1e9f1;font-size:14px;line-height:1.6;overflow-wrap:anywhere}
+.delegation-approval .approval-operations>li:last-child{border-bottom:0}
+.delegation-approval .approval-operations ul{padding-left:18px;margin:0;color:#334f69}
+.approval-risk{margin:12px 0 0;padding:10px 12px;border-radius:8px;background:#f4f7fa;color:#36536d;font-size:13px;line-height:1.65;overflow-wrap:anywhere}
+.approval-risk[data-level="caution"]{background:#fff8eb;color:#795013}
+.approval-risk[data-level="danger"]{background:#fff1ef;color:#8d3636}
+.delegation-approval .modes{min-width:0;margin:0}
+.delegation-approval .radio-row{margin-bottom:8px;min-height:60px;align-items:flex-start;padding:12px 14px}
+.delegation-approval .radio-row strong{font-size:14px}
+.delegation-approval .radio-row small{font-size:13px;color:#526a80}
+.delegation-approval .radio-row:has(input:disabled){background:#f4f6f8;cursor:not-allowed}
+.delegation-approval .radio-row:has(input:disabled) strong{color:#637588}
+.delegation-approval .approval-timed{border:1px solid #e6ebf1;border-radius:10px;margin-bottom:8px;overflow:hidden}
+.delegation-approval .approval-timed:has(input:checked){border-color:#83b5d9;background:#f7fbff}
+.delegation-approval .approval-timed .radio-row{border:0;border-radius:0;margin:0;background:transparent}
+.approval-duration{display:flex;align-items:center;gap:12px;padding:0 14px 12px 40px;font-size:13px;color:#35516b;flex-wrap:wrap}
+.approval-duration select{min-height:44px;min-width:116px;border:1px solid #b7c9d9;border-radius:8px;background:#fff;color:#253e59;padding:0 12px}
+.delegation-approval .capability-note{color:#526a80;font-size:13px;line-height:1.65}
+.delegation-approval .approval-long-term{color:#795013;font-weight:600}
+.delegation-approval .delegation-details summary{min-height:44px;display:flex;align-items:center;gap:8px;font-size:13px;max-width:none}
+.delegation-approval .delegation-details summary::before{content:"›";font-size:20px;line-height:1}
+.delegation-approval .delegation-details[open] summary::before{transform:rotate(90deg)}
+.delegation-approval .delegation-detail-row code{overflow-wrap:anywhere;white-space:normal}
+#exact-operations code{display:block;margin-bottom:4px}
+.delegation-approval .approval-actions{background:#f7f9fc;position:sticky;bottom:0;padding:12px 0 calc(12px + env(safe-area-inset-bottom,0px));border-top:1px solid #e1e9f1;z-index:1}
+.delegation-approval .buttons button{height:auto;min-height:44px;font-size:14px}
+.delegation-approval .buttons .primary{min-width:142px}
+.delegation-approval .signed-user{font-size:13px;color:#526a80}
+.delegation-approval .ghost:disabled{opacity:.5;cursor:not-allowed}
+@media(max-width:620px){
+  .delegation-approval .main{padding:24px 16px 12px}
+  .delegation-approval .masthead h1{font-size:25px}
+  .delegation-approval .card{padding:16px}
+  .delegation-approval .approval-operations>li{grid-template-columns:1fr;gap:3px;padding:11px 12px}
+  .delegation-approval .approval-actions{margin:0 -16px;padding:10px 16px calc(10px + env(safe-area-inset-bottom,0px));gap:8px;box-shadow:0 -3px 12px rgba(29,58,85,.04)}
+  .delegation-approval .approval-action-meta{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 10px}
+  .delegation-approval .signed-user{text-align:left}
+  .delegation-approval .buttons .primary{flex:2}
+}

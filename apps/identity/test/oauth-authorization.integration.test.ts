@@ -973,6 +973,20 @@ describe("Identity OAuth Authorization Server (isolated candidate)", () => {
     expect((await check(context, null)).status).toBe(401);
     expect((await check(context, t.b.OAUTH_RESOURCE_SERVER_SECRET)).status).toBe(401);
     expect(await (await check(context, t.b.CORE_IDENTITY_SHARED_SECRET)).json()).toEqual({ data: { active: true, scopes: ["resources:read"], userId: t.userId, allowUserAuthorization: true } });
+    const delegationContext={authorizationId:context.authorizationId,clientId:context.clientId,
+      resource:context.resource,applicationId:context.applicationId,agentId:context.agentId,
+      spaceId:context.spaceId,userId:t.userId};
+    const delegationCheck=(body:Record<string,unknown>,secret:string|null)=>t.request("/introspection/v1/oauth-delegation-authorizations",{
+      method:"POST",headers:{"content-type":"application/json",...(secret?{"x-lifespace-internal-secret":secret}:{})},
+      body:JSON.stringify(body),
+    });
+    expect((await delegationCheck(delegationContext,null)).status).toBe(401);
+    const activeBinding=await delegationCheck(delegationContext,t.b.CORE_IDENTITY_SHARED_SECRET);
+    expect(activeBinding.status).toBe(200);
+    expect(await activeBinding.json()).toMatchObject({data:{active:true,scopes:["resources:read"],
+      presentation:{clientName:expect.any(String),applicationName:"OAuth Test",agentName:expect.any(String),verifiedVendor:false}}});
+    expect(await (await delegationCheck({...delegationContext,userId:"usr_other"},t.b.CORE_IDENTITY_SHARED_SECRET)).json()).toEqual({data:{active:false}});
+
     expect(await (await check({ ...context, spaceId: "spc_wrong" }, t.b.CORE_IDENTITY_SHARED_SECRET)).json()).toEqual({ data: { active: false } });
     expect(await (await check({ ...context, agentId: "agt_wrong" }, t.b.CORE_IDENTITY_SHARED_SECRET)).json()).toEqual({ data: { active: false } });
     expect((await t.revoke(oauthBearer)).status).toBe(200);

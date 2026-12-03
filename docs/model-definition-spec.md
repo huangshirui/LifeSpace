@@ -643,6 +643,7 @@ An Action is declared in the model; it does not require a model-specific handler
 ```ts
 actions: {
   "action-key": {
+    title?: string, // optional human-readable label, 1–200 characters; not authority
     access: "write" | "manage",
     policy?: PolicyExpression,
     guards?: Guard[],

@@ -74,7 +74,20 @@ paths:
       parameters:
         - { in: path, name: requestId, required: true, schema: { type: string, pattern: '^arq_' } }
       responses:
-        '200': { description: 'Exact User-bound request with one operation or bounded operations list preview' }
+        '200':
+          description: Exact User-bound request with one operation or bounded operations list and non-authorizing presentation metadata.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [id, status, applicationId, agentId, spaceId, clientId, resource, reason, expiresAt, presentation]
+                    properties:
+                      presentation:
+                        $ref: '#/components/schemas/DelegationPresentation'
         '403': { description: Current OAuth authorization or Server operation revoked }
         '404': { description: Wrong User or non-Account request }
   /api/v1/me/oauth/delegation-requests/{requestId}/{decision}:
@@ -242,6 +255,32 @@ paths:
         '502': { description: Identity confirmation unavailable or invalid }
         '503': { description: Trusted Core-to-Identity binding not configured }
 components:
+  schemas:
+    DelegationPresentation:
+      type: object
+      additionalProperties: false
+      required: [clientName, applicationName, agentName, spaceName, verifiedVendor, operations]
+      properties:
+        clientName: { type: [string, 'null'], maxLength: 200, description: Registered client-supplied label; not verified vendor identity. }
+        applicationName: { type: [string, 'null'], maxLength: 200 }
+        agentName: { type: [string, 'null'], maxLength: 200 }
+        spaceName: { type: [string, 'null'], maxLength: 200 }
+        verifiedVendor: { const: false }
+        operations:
+          type: array
+          minItems: 1
+          maxItems: 64
+          description: One entry per exact requested modelKey and operation, in request order. Current access is checked by Core; display metadata grants no authority.
+          items:
+            type: object
+            additionalProperties: false
+            required: [modelKey, operation, access, modelName, operationName]
+            properties:
+              modelKey: { type: string, pattern: '^[a-z][a-z0-9_]{1,62}$' }
+              operation: { type: string, maxLength: 90, description: 'Canonical operation identifier including action:key; never a display label.' }
+              access: { type: string, enum: [read, write] }
+              modelName: { type: [string, 'null'], maxLength: 200 }
+              operationName: { type: string, maxLength: 200, description: Canonical standard operation identifier or declared Action title with exact key fallback. }
   securitySchemes:
     oauthAgentCoreBearer:
       type: http

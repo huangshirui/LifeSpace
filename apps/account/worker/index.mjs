@@ -510,7 +510,9 @@ export async function accountFetch(req, env) {
     if (!source?.ok) return fail(source?.status === 404 ? 404 : source?.status === 403 ? 403 : 503,
       "DELEGATION_REQUEST_UNAVAILABLE", "委托申请已失效或不属于当前用户");
     const preview = await data(source);
-    const validOps=["get","query","create","update","delete","file_read","file_upload","content_list","content_create","content_update","content_delete","content_file_read","content_file_upload", "relation_create","relation_get","relation_query","relation_delete"];
+    // Core has already verified the exact operation against current configuration and Model semantics.
+    // Validate only its bounded identifier shape; never maintain a second business-operation whitelist.
+    const validOperation=value=>typeof value==="string" && value.length<=90 && /^[a-z][a-z0-9_-]*(?::[a-z][a-z0-9_-]*)?$/u.test(value);
     const composite=Array.isArray(preview?.operations);
     const operations=composite?preview.operations:null;
     if (!preview || preview.id !== requestId || !DELEGATION_REQUEST.test(preview.id)
@@ -521,13 +523,32 @@ export async function accountFetch(req, env) {
           || operations.length<2 || operations.length>64
           || new Set(operations.map(item=>item?.modelKey)).size>8
           || operations.some(item=>!isObject(item)
-            || !safeText(item.modelKey,70) || !validOps.includes(item.operation))
+            || !safeText(item.modelKey,70) || !validOperation(item.operation))
           || new Set(operations.map(item=>item.modelKey+":"+item.operation)).size!==operations.length)
-        : (!safeText(preview.modelKey,70) || !validOps.includes(preview.operation)))
+        : (!safeText(preview.modelKey,70) || !validOperation(preview.operation)))
       || !["pending", "approved", "denied", "expired"].includes(preview.status)
       || !safeText(preview.resource, 1024) || !safeText(preview.reason, 300)
       || !safeText(preview.expiresAt, 80)) {
       return fail(502, "CORE_INVALID_RESPONSE", "无法验证委托申请详情");
+    }
+    const selected=composite?operations:[{modelKey:preview.modelKey,operation:preview.operation}];
+    const presentation=preview.presentation;
+    let projected;
+    // A current, exact Core projection is mandatory; an older Core cannot establish
+    // the operation semantics. Deploy Core before Account. Null labels are supported.
+    {
+      const name=value=>value===null||safeText(value,200);
+      if(!isObject(presentation)||presentation.verifiedVendor!==false
+        || ![presentation.clientName,presentation.applicationName,presentation.agentName,presentation.spaceName].every(name)
+        || !Array.isArray(presentation.operations)||presentation.operations.length!==selected.length
+        || presentation.operations.some((item,i)=>!isObject(item)
+          || item.modelKey!==selected[i].modelKey||item.operation!==selected[i].operation
+          || !["read","write"].includes(item.access)||!name(item.modelName)||!safeText(item.operationName,200)))
+        return fail(502,"CORE_INVALID_RESPONSE","无法验证授权展示信息");
+      projected={clientName:presentation.clientName,applicationName:presentation.applicationName,
+        agentName:presentation.agentName,spaceName:presentation.spaceName,verifiedVendor:false,
+        operations:presentation.operations.map(item=>({modelKey:item.modelKey,operation:item.operation,
+          access:item.access,modelName:item.modelName,operationName:item.operationName}))};
     }
     return responseJson({ data: {
       id:preview.id, status:preview.status, applicationId:preview.applicationId,
@@ -537,6 +558,7 @@ export async function accountFetch(req, env) {
         modelKey:item.modelKey,operation:item.operation,
       }))}:{modelKey:preview.modelKey,operation:preview.operation}),
       reason:preview.reason, expiresAt:preview.expiresAt,
+      presentation:projected,
     } });
   }
 
