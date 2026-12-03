@@ -170,7 +170,10 @@ export function registerOAuthExecutionRoutes(app: App) {
       && selected.space_id === v.spaceId);
     return c.json({ data: {
       active,
-      ...(active ? { scopes: scopeList(selected!.scopes) } : {}),
+      ...(active ? { scopes: scopeList(selected!.scopes), presentation: {
+        clientName:selected!.clientName, applicationName:selected!.applicationName, agentName:selected!.agentName,
+        verifiedVendor:false,
+      } } : {}),
     } }, 200, { "cache-control": "no-store" });
   });
 
