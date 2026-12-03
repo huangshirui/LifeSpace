@@ -2,7 +2,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { displayModelName } from "../public/capability-labels.js";
 
 const html=readFileSync(new URL("../public/delegation.html",import.meta.url),"utf8");
 const script=readFileSync(new URL("../public/delegation.js",import.meta.url),"utf8");
@@ -17,23 +16,24 @@ function harness(){
   const duration=nodes.get("duration");
   duration.value="60";duration.selectedOptions=[{textContent:"1 小时"}];
   const calls=[];
-  const context={displayModelName,URL,location:{href:"https://account.example.test/delegation?request_id=arq_"+"a".repeat(32)},
+  const context={URL,location:{href:"https://account.example.test/delegation?request_id=arq_"+"a".repeat(32)},
     document:{getElementById:id=>nodes.get(id),createElement:create,
       querySelector:s=>s.endsWith(":checked")?radios.find(r=>r.checked):radios.find(r=>s.includes('value="'+r.value+'"')),
       querySelectorAll:()=>radios},
     confirm:()=>true,fetch:async(path,options)=>{calls.push({path,options});return {ok:true,json:async()=>({data:{status:"approved"}})};}};
   runInNewContext(script.replace(/^import .*\n/u,"").replace(/\ninit\(\);\s*$/u,""),context);
-  const set=(ops)=>runInNewContext("record = "+JSON.stringify({
-    operations:ops,status:"pending",agentId:"agt_"+"a".repeat(32),applicationId:"app_"+"b".repeat(32),
+  const set=(ops,presentation)=>runInNewContext("record = "+JSON.stringify({
+    operations:ops,presentation,status:"pending",agentId:"agt_"+"a".repeat(32),applicationId:"app_"+"b".repeat(32),
     spaceId:"spc_"+"c".repeat(32),clientId:"https://example.test/client.json",
     resource:"https://core.example.test/mcp/resource",reason:"test reason",expiresAt:"2026-12-03T00:00:00Z"
   })+";csrf='test-csrf';fill(record,{displayName:'Test User'});updateLifetime();",context);
   const choose=mode=>{radios.forEach(r=>r.checked=r.value===mode);runInNewContext("updateLifetime()",context);};
   return {nodes,radios,context,set,choose,calls};
 }
-test("read-only composite approval uses shared model labels and exact once semantics",()=>{
+test("read-only composite approval uses projected model labels and exact once semantics",()=>{
   const h=harness();
-  h.set([{modelKey:"health_concern",operation:"query"},{modelKey:"health_assessment",operation:"get"}]);
+  const ops=[{modelKey:"health_concern",operation:"query"},{modelKey:"health_assessment",operation:"get"}];
+  h.set(ops,{operations:ops.map((item,i)=>({...item,modelName:["健康关注","健康评估"][i],access:"read",operationName:item.operation}))});
   assert.match(h.nodes.get("operation-warning").textContent,/仅允许读取/u);
   assert.match(h.nodes.get("operation-warning").textContent,/健康相关数据/u);
   assert.equal(h.nodes.get("operation-warning").dataset.level,"read");
@@ -74,4 +74,25 @@ test("long-term authorization and exact relation deletion remain distinct",()=>{
   assert.equal(h.nodes.get("approve").textContent,"允许长期授权");
   assert.match(h.nodes.get("lifetime-warning").textContent,/不会自动过期/u);
   assert.equal(h.nodes.get("duration").disabled,true);
+});
+
+test("dynamic model and Action display use exact server metadata, not a local dictionary",()=>{
+  const h=harness();
+  const ops=[{modelKey:"custom_fixture",operation:"action:archive"}];
+  h.set(ops,{clientName:"Claimed Client",applicationName:"Fixture App",agentName:"Fixture Agent",spaceName:"Fixture Space",
+    verifiedVendor:false,operations:[{...ops[0],modelName:"动态对象",operationName:"归档对象",access:"write"}]});
+  assert.equal(h.nodes.get("client-label").textContent,"Claimed Client · example.test");
+  assert.match(h.nodes.get("space-label").textContent,/Fixture Space/u);
+  assert.match(h.nodes.get("application-label").textContent,/Fixture App/u);
+  assert.match(h.nodes.get("agent-label").textContent,/Fixture Agent/u);
+  assert.equal(h.nodes.get("operations-list").children[0].children[0].textContent,"动态对象");
+  assert.equal(h.nodes.get("operations-list").children[0].children[1].children[0].textContent,"归档对象");
+  assert.equal(h.nodes.get("operation-warning").dataset.level,"caution");
+  assert.equal(h.nodes.get("exact-operations").children[0].textContent,"custom_fixture / action:archive");
+});
+test("older Core without metadata uses exact keys and unknown access warning",()=>{
+  const h=harness();
+  h.set([{modelKey:"custom_fixture",operation:"action:archive"}]);
+  assert.equal(h.nodes.get("operations-list").children[0].children[0].textContent,"custom_fixture");
+  assert.equal(h.nodes.get("operation-warning").dataset.level,"danger");
 });
