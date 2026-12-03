@@ -7,22 +7,22 @@
 ## Production baseline
 
 - Release date: **2026-12-03 (UTC+8)**
-- Deployed release SHA: `fba334e79dbb82e0c1629a839b0aceabef88d453`
-- Production workflow: **[Platform #47029383520](https://github.com/huangshirui/LifeSpace/actions/runs/47029383520)** ✅
-- Production Core: Kernel `0.61.0`, schema `91`; Identity contract `0.19.0`, schema `20`.
+- Deployed release SHA: `eed0b252dd55a390e104f19bd8f956c7b8cc4d98`
+- Production workflow: **[Platform #47087243364](https://github.com/huangshirui/LifeSpace/actions/runs/47087243364)** ✅
+- Production Core: Kernel `0.61.0`, schema `92`; Identity contract `0.19.0`, schema `20`.
 - Active Model Contract: `mct_30667b9b76908ebb91b7df81d4a5b86d46f98908c352436af623c6e6fab7fb9e`; verifier reported 19 baseline-manifest models, Task v11, no semantic model republished by the verifier. Additional dynamically published models are not enumerated by this baseline count.
-- Independent releases: [Console #45943138606](https://github.com/huangshirui/LifeSpace/actions/runs/45943138606), `c744608`; [Account #47075425265](https://github.com/huangshirui/LifeSpace/actions/runs/47075425265), `fba334e`; [private MCP Adapter #46278461236](https://github.com/huangshirui/lifespace-adapters/actions/runs/46278461236), `5639fdd` (last verified here; independently released).
-- Release confidence: exact Staging [#47015576780](https://github.com/huangshirui/LifeSpace/actions/runs/47015576780), provenance, APAC, migrations 87–91, HTTP/schema, isolation/bindings and Model Admin service authentication passed. The Account code-only production run passed. This is deployment evidence, not independent acceptance of every operation.
+- Independent releases: [Console #45943138606](https://github.com/huangshirui/LifeSpace/actions/runs/45943138606), `c744608`; [Account #47089939429](https://github.com/huangshirui/LifeSpace/actions/runs/47089939429), `eed0b25`; [private MCP Adapter #46278461236](https://github.com/huangshirui/lifespace-adapters/actions/runs/46278461236), `5639fdd` (last verified here; independently released).
+- Release confidence: exact [Platform Staging #47084433026](https://github.com/huangshirui/LifeSpace/actions/runs/47084433026) and [Account Staging #47086542629](https://github.com/huangshirui/LifeSpace/actions/runs/47086542629), provenance, APAC, migration 92, HTTP/schema, isolation/bindings and Model Admin service authentication passed; Account code-only production passed. Owner confirmed real authorization on Production on 2026-12-03; not independent manual verification of every operation/browser/security variant.
 - Reconciled historical releases: Nov 17–18, 23, 25–27, 29 and Dec 3. Remaining consumer acceptance and unverified historical claims stay tracked in #499, #646, #652, #670 and relevant capability issues.
 
 > 本页与成功的 production workflow 精确绑定。main、PR 或 staging 中的能力不能自动视为 Production；已部署也不等于已完成所有真实业务场景验收。
 
 ### 2026-12-03 · Content、entity_ref 查询及授权确认
 
-- ✅ Production: opt-in Native Model Content capability (#672/#677/#681) with parent-owned text/link/file entries, independent version and Change evidence, parent-bound File isolation, canonical JSON and indexed File links. Schema 91 retains compatibility columns behind the JSON write surface; schema 92 cleanup (#683), governed runtime type publication and retrieval remain separate.
+- ✅ Production: opt-in Native Model Content capability (#672/#677/#681) with parent-owned text/link/file entries, independent version and Change evidence, parent-bound File isolation, canonical JSON and indexed File links. Schema 92 (#683) removes the compatibility columns; canonical JSON and indexed File projection remain. Governed runtime type publication and retrieval remain separate.
 - ✅ Production: #674 indexed filterable entity_ref contains for complete Person/Record identity; baseline Task subject is filterable (Task v11). Does not allow partial model-kind queries or grant target access.
-- ✅ Production: exact approved operation preview supports action operation identifiers and trusted display metadata in the delegation confirmation flow; independent Account release #47075425265. Current release candidate includes #687; subsequent main-only changes must not be inferred deployed.
-- Verification: exact platform and Account release workflows succeeded; real user-specific Content writes, encryption, OAuth approval and downstream consumer acceptance remain separate. No automatic application rollout or new grants.
+- ✅ Production: exact approved operation preview supports action operation identifiers and trusted display metadata in the delegation confirmation flow; #687/#690/#693 deployed in Account #47089939429: standalone approval, direct duration radios, state-specific Tab title, read/write/delete labels, result card with cancelable 5-second close attempt on fresh approval/denial. Browser refusal leaves manual fallback; historical/error pages do not auto-close. Trusted Return URL #691 and MCP completion notification (Adapter #83) are not deployed.
+- Verification: exact platform and Account release workflows succeeded; Owner confirmed actual Production authorization; separate manual coverage of all browser/security cases, Content writes, encryption and downstream consumer acceptance is not inferred. No automatic application rollout or new grants.
 
 ### 2026-11-29 · OAuth MCP Native Batch / 批量写入（#665）
 
@@ -306,7 +306,7 @@ LifeSpace Console 是平台自身的管理界面，不是普通消费者应用�
 
 在上述 11 月 14 日历史发布中，Production runtime signing material、Bootstrap Secret 与 Core↔Identity shared authentication secret 由 workflow 证实原值保留；`sync_production_bootstrap_secret=false`、`repair_core_identity_shared_secret=false`。真实 `lsp_svc_* -> Core -> Identity introspection` 使用专门配置的 Model Admin Service Token 通过，并验证 Active Model Contract；正常发布不创建 Bootstrap 临时生产身份。生产 R2 S3 签名凭据与 Notion Adapter 的独立生产 Secret 由该 workflow 同步和验证。
 
-最新验证：2026-12-03 [Production #47029383520](https://github.com/huangshirui/LifeSpace/actions/runs/47029383520) 的三个 Job 全部成功，迁移前 schema 86、完成后 schema 91；Identity schema 20；APAC、HTTP、隔离与 Model Contract 验证通过。详见 Changelog。
+最新验证：2026-12-03 [Production #47087243364](https://github.com/huangshirui/LifeSpace/actions/runs/47087243364) 的三个 Job 全部成功，Core schema 91→92；Identity schema 20；APAC、HTTP、隔离与 Model Contract 验证通过。详见 Changelog。
 
 ### Creation Draft retirement
 
