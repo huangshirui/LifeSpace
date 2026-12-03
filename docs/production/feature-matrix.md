@@ -1,6 +1,6 @@
 # LifeSpace Production Feature Matrix
 
-> 快速检索当前 production 能力。状态只能由成功的 production deployment 推进为 ✅。最新 baseline 和 #665 已同步；11-14 至 11-29 期间其他能力行的历史证据核对见 [#670](https://github.com/huangshirui/LifeSpace/issues/670)，旧版本行不得当作最新 E2E。
+> 快速检索当前 production 能力。状态只能由成功的 production deployment 推进为 ✅。最新 baseline 和 #686 已同步，保留 #665 历史验收证据；其他期间能力行的历史证据核对见 [#670](https://github.com/huangshirui/LifeSpace/issues/670)，旧版本行不得当作最新 E2E。
 
 ## Status legend
 
@@ -46,6 +46,7 @@
 | Delegation | Delegation chain / bounded re-delegation | ✅ | Child 必须收窄 parent Authority |
 | Delegation | Single-use ancestor consumption | ✅ | mutation commit 时原子消费 Authority chain |
 | Delegation | Account-approved once / time-limited / until revoked | ✅ | 用户确认时选择时效，当前 Scope、Resource、Space、Actor 与操作约束不变；External 单次写入限制保留 |
+| Delegation | Authoritative approval presentation / dynamic Action preview | ✅ | #686: 权威主体和模型名称、精确 operation/access 投影、可选 Workflow Action title；生产部署通过，真实浏览器验收待完成 |
 | Delegation | Atomic multi-Delegation issuance (`1..20`) | ✅ | `/delegations/batch`；全部成功或零落地 |
 | Models | Metadata-driven Model Definition / Registry | ✅ | 普通模型由元数据驱动 |
 | Models | Immutable Model Contract revision | ✅ | `mct_*` revision |
@@ -118,21 +119,13 @@ Active Model Contract: `mct_e915b2c08bb199005f1fd438d3d3f41a98fa6cd148ea0a58c0cc
 
 ## Release binding
 
-- Release date: **2026-11-29 (UTC+8)**
-- Exact production SHA: `1ca3e04c479d81c9330ad2692e3a177aaa662a96`
-- Production workflow: **[Platform #46276594641](https://github.com/huangshirui/LifeSpace/actions/runs/46276594641)** — ✅ success
-- Changes: #665 OAuth MCP Native Batch (exact Core and Adapter release); intervening feature reconciliation [#670](https://github.com/huangshirui/LifeSpace/issues/670).
-- Core: Kernel `0.59.0` / schema `86`
-- Identity: contract `0.19.0` / schema `20`
-- APAC exact-candidate performance + Platform Golden Flow prerequisite: ✅ success
-- Production HTTP convergence + Cloudflare isolation/bindings: ✅ success
-- Production `lsp_svc_* -> Core -> Identity introspection` + active Model Contract verification: ✅ success
-- External Provider: **enabled**, Notion Adapter private routing and vault/secret verification ✅；R2 signing credentials ✅
-- Core↔Identity shared-secret repair requested: **false**；Bootstrap re-synchronization requested: **false**；既有 Secrets 未重写，Service Token 真实认证成功
-- Production Model Admin 使用已配置的专用 `models:manage` `lsp_svc_*`，不再每次通过 Bootstrap 临时创建 Application/User/Principal/Token 或直接删除生产 Identity D1
-- 正式 APAC User JWT + Service Token 性能门禁：✅；临时 Probe/Smoke Authority Cleanup：✅
-
-- 独立发布：[Console #45943138606](https://github.com/huangshirui/LifeSpace/actions/runs/45943138606), `c744608`; [Account #46268834005](https://github.com/huangshirui/LifeSpace/actions/runs/46268834005), `7268db2`; [private MCP Adapter #46278461236](https://github.com/huangshirui/lifespace-adapters/actions/runs/46278461236), `5639fdd387fc5e8237bb2a43d207a6408628e2fa`；历史 Production read/reconnect 验收独立；本次 Batch 实际写入在 Staging，Owner 2026-11-30 确认 Production 验收；独立 represented-user 否定路径证据继续 #499。
+- Release date: **2026-12-03 (UTC+8)**
+- Exact production SHA: `fba334e79dbb82e0c1629a839b0aceabef88d453`
+- Production workflows: [Platform #47029383520](https://github.com/huangshirui/LifeSpace/actions/runs/47029383520) and [Account #47075425265](https://github.com/huangshirui/LifeSpace/actions/runs/47075425265) — ✅ success
+- Changes: #686 Delegation Approval Experience / authoritative presentation and Action preview compatibility. #665 evidence remains historical; other intervening features require reconciliation [#670](https://github.com/huangshirui/LifeSpace/issues/670).
+- Core: Kernel `0.61.0` / schema `91`; Identity: contract `0.19.0` / schema `20`.
+- APAC exact-candidate gate, Platform production validation, active Model Contract `mct_30667b9b76908ebb91b7df81d4a5b86d46f98908c352436af623c6e6fab7fb9e`, service authentication and Account convergence: ✅ success.
+- Cloudflare active versions: Identity V103, Core V161, Account V11 (100% traffic). Production browser/Action approval acceptance: pending #686. Earlier Console/Adapter rollout and represented-user acceptance evidence is historical and not reverified here.
 
 Feature Matrix 状态必须由成功的 production workflow 明确推进，不以 main / staging / downstream consumer 状态代替 production 事实。
 
