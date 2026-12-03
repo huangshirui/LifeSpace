@@ -47,7 +47,7 @@ function riskSummary(items){
   return {text:notes.join(" "),level:hasDelete||hasUnknown?"danger":hasWrite?"caution":"read"};
 }
 const id = new URL(location.href).searchParams.get("request_id");
-let csrf = "", busy = false, record = null;
+let csrf = "", busy = false, record = null, closeTimer = null;
 const chosenMode=()=>document.querySelector('input[name="delegation-mode"]:checked')?.value||"once";
 const durations=Object.freeze({"60":"1 小时","1440":"24 小时","10080":"7 天"});
 const chosenDuration=()=>document.querySelector('input[name="delegation-duration"]:checked')?.value||"60";
@@ -85,7 +85,10 @@ async function call(path,options={}) {
   if (!reply.ok || !result?.data) throw new Error(result?.error?.message||"服务器拒绝了该请求");
   return result.data;
 }
-function error(message) {
+function error(message,expired=false) {
+  stopCountdown();
+  document.title=(expired?"授权已过期":"授权失败")+" · LifeSpace";
+  show("request-heading",false);show("done-signature",false);
   show("loading",false);show("content",false);show("done",false);show("error",true);
   $("error-message").textContent=message;
 }
@@ -140,14 +143,54 @@ function fill(request,user){
   $("operation-warning").dataset.level=risk.level;
   $("user").textContent="已登录："+user.displayName;
 }
-function finish(status) {
-  show("loading",false);show("error",false);show("content",false);show("done",true);
-  $("done-title").textContent=status==="approved"?"委托已获批准":"已拒绝本次委托";
-  $("done-message").textContent=status==="approved"?
-    "已按你选择的期限批准所列操作。每次执行仍需通过当前权限检查，你可以在授权管理页撤销。":
+// The current protocol has no trusted continuation URL. Never navigate to a
+// referrer, query-supplied URL or OAuth redirect. Close is best effort only.
+function stopCountdown(){
+  if(closeTimer!==null){clearInterval(closeTimer);closeTimer=null;}
+  show("close-countdown",false);show("stay-page",false);
+}
+function closePage(){
+  stopCountdown();
+  $("close-hint").textContent="如果浏览器未能关闭此页，请手动关闭标签页并返回原对话。";
+  try{window.close();}catch{}
+}
+function startCountdown(){
+  stopCountdown();
+  let remaining=5;
+  const render=()=>{$("close-countdown").textContent="此页面将在 "+remaining+" 秒后尝试自动关闭";};
+  render();show("close-countdown",true);show("stay-page",true);
+  closeTimer=setInterval(()=>{remaining--;if(remaining<=0)closePage();else render();},1000);
+}
+function finish(status,{fresh=false,lifetime=null}={}){
+  if(status!=="approved"&&status!=="denied"){error("无法确认授权结果");return;}
+  stopCountdown();
+  if(record)record={...record,status};
+  const approved=status==="approved";
+  document.title=(approved?"授权成功":"授权已拒绝")+" · LifeSpace";
+  show("request-heading",false);show("loading",false);show("error",false);show("content",false);show("done",true);show("done-signature",true);
+  $("done-icon").textContent=approved?"✓":"–";
+  $("done-icon").dataset.outcome=status;
+  $("done-title").textContent=approved?"授权成功":"授权已拒绝";
+  $("done-message").textContent=approved?
+    "已批准本次申请的权限。每次执行仍需通过当前权限检查。":
     "本次申请未产生授权。";
+  const presentation=record?.presentation;
+  show("done-summary",Boolean(record?.applicationId&&record?.spaceId));
+  if(record?.applicationId&&record?.spaceId){
+    $("done-application").textContent=presentation?.applicationName||shortId(record.applicationId);
+    $("done-space").textContent=presentation?.spaceName||shortId(record.spaceId);
+  }
+  // Only a fresh successful response confirms the lifetime selected in this tab.
+  show("done-lifetime-row",approved&&Boolean(lifetime));
+  $("done-lifetime").textContent=approved&&lifetime?lifetime:"";
+  $("close-hint").textContent="如果页面未关闭，请手动关闭此标签页。";
+  $("done-title").focus();
+  // Reopening a historical result must never auto-close the user's tab.
+  if(fresh)startCountdown();
 }
 async function init(){
+  stopCountdown();
+  document.title="授权确认 · LifeSpace";show("request-heading",true);show("done-signature",false);
   if(!REQUEST.test(id||"")) {error("无效的委托确认链接");return;}
   try {
     const [session,request]=await Promise.all([
@@ -157,7 +200,7 @@ async function init(){
     csrf=session.csrfToken;record=request;
     if(!csrf||!session.user?.id)throw new Error("登录会话无法确认");
     if(request.status==="approved"||request.status==="denied"){finish(request.status);return;}
-    if(request.status!=="pending")throw new Error("申请已过期，请让 Agent 重新发起");
+    if(request.status!=="pending"){error("申请已过期或不再待确认，请让 Agent 重新发起",request.status==="expired");return;}
     fill(request,session.user);
     updateLifetime();
     show("loading",false);show("error",false);show("content",true);
@@ -172,6 +215,7 @@ async function decide(approve){
       :"长期有效，直到你主动撤销";
     if(!confirm("确认允许这个 Agent "+detail+"？\n它可以在授权范围内重复执行所选操作。"))return;
   }
+  const lifetime=mode==="once"?"仅本次（30 分钟内）":mode==="timed"?durationLabel():"长期，直至撤销";
   busy=true;$("approve").disabled=true;$("deny").disabled=true;
   try{
     const status=await call("/api/delegation/"+(approve?"approve":"deny"),{
@@ -179,7 +223,7 @@ async function decide(approve){
       body:JSON.stringify({intent:approve?"approve-user-delegation":"deny-user-delegation",requestId:id,
         ...(approve?{mode,...(mode==="timed"?{durationMinutes:Number(chosenDuration())}:{})}:{})}),
     });
-    finish(status.status);
+    finish(status.status,{fresh:true,lifetime:approve?lifetime:null});
   }catch(e){error(e.message||"委托确认失败");}
   finally{busy=false;$("approve").disabled=false;$("deny").disabled=false;}
 }
@@ -192,4 +236,6 @@ document.querySelectorAll('input[name="delegation-duration"]').forEach(el=>{
 $("retry").addEventListener("click",()=>{show("error",false);show("loading",true);init();});
 $("approve").addEventListener("click",()=>decide(true));
 $("deny").addEventListener("click",()=>decide(false));
+$("close-page").addEventListener("click",closePage);
+$("stay-page").addEventListener("click",()=>{stopCountdown();$("close-page").focus();});
 init();

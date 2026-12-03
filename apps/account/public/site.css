@@ -121,3 +121,22 @@
   .approval-duration{padding-left:14px}
   .delegation-approval .approval-actions .buttons{gap:10px}
 }
+
+/* Independent delegation result — no navigation redirect or authority changes. */
+.delegation-approval .approval-result{text-align:center;padding:32px 28px}
+.approval-result-icon{display:grid;place-items:center;width:64px;height:64px;margin:0 auto 16px;border-radius:50%;background:#edf1f5;color:#64778a;font-size:34px;font-weight:600}
+.approval-result-icon[data-outcome="approved"]{background:#e9f6ee;color:#26834c}
+.approval-result h1{font-size:27px;line-height:1.4;margin:0 0 12px;color:#192c3f}
+.approval-result h1:focus{outline:none}
+.approval-result p{font-size:14px;line-height:1.7;color:#526a80;margin:14px 0}
+.approval-result-summary{background:#f5f7fa;border-radius:10px;padding:16px;margin:22px 0;text-align:left;display:grid;gap:14px}
+.approval-result-summary>div{display:grid;grid-template-columns:84px minmax(0,1fr);gap:12px;font-size:14px;align-items:baseline}
+.approval-result-summary dt{color:#526a80}
+.approval-result-summary dd{margin:0;font-weight:650;overflow-wrap:anywhere}
+.approval-result .buttons{width:100%;margin-top:16px}
+.approval-result .buttons button{width:100%;min-height:48px}
+.approval-stay{background:none;border:0;min-height:44px;color:#275f91;cursor:pointer;font:inherit;font-size:13px;text-decoration:underline;text-underline-offset:3px}
+.approval-result p.approval-muted{font-size:12px}
+.approval-result .approval-result-management{border-top:1px solid #e5ebf1;margin:20px 0 0;padding-top:18px;font-size:13px}
+.approval-result-management a{color:#275f91;text-underline-offset:2px}
+@media(max-width:620px){.delegation-approval .approval-result{padding:28px 18px}}

@@ -4,13 +4,13 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'">
-<title>账户中心</title>
+<title>授权确认 · LifeSpace</title>
 <link rel="stylesheet" href="/site.css"><script type="module" src="/delegation.js"></script>
 </head>
 <body class="delegation-approval">
 <main class="main">
 <div class="approval-brand"><a href="/" class="approval-brand-name">LifeSpace <span>账户中心</span></a><span>安全授权</span></div>
-<section class="masthead"><h1 id="page-title">授权确认</h1><p>请确认以下访问范围及授权期限</p></section>
+<section id="request-heading" class="masthead"><h1 id="page-title">授权确认</h1><p>请确认以下访问范围及授权期限</p></section>
 <div id="loading" class="state" role="status">正在检查登录身份与授权申请…</div>
 <div id="error" class="state state-error hidden" role="alert"><strong>无法确认这次委托</strong><p id="error-message"></p><button type="button" id="retry">重新检查</button></div>
 <div id="content" class="content hidden">
@@ -64,6 +64,22 @@
   <p class="approval-signature">LifeSpace · Authority</p>
 </footer>
 </div>
-<div id="done" class="state hidden" role="status" aria-live="polite"><strong id="done-title"></strong><p id="done-message"></p><p>请返回原来的 Agent 对话继续，或前往 <a href="/delegations">授权管理</a> 撤销。</p></div>
+<section id="done" class="card approval-result hidden" aria-labelledby="done-title">
+  <span id="done-icon" class="approval-result-icon" aria-hidden="true"></span>
+  <h1 id="done-title" tabindex="-1"></h1>
+  <p id="done-message" role="status"></p>
+  <dl id="done-summary" class="approval-result-summary hidden">
+    <div><dt>目标应用</dt><dd id="done-application"></dd></div>
+    <div><dt>数据空间</dt><dd id="done-space"></dd></div>
+    <div id="done-lifetime-row" class="hidden"><dt>授权时长</dt><dd id="done-lifetime"></dd></div>
+  </dl>
+  <p>请返回原来的 Agent 对话继续。</p>
+  <p id="close-countdown" class="approval-muted hidden"></p>
+  <div class="buttons"><button type="button" id="close-page" class="primary">关闭页面</button></div>
+  <button type="button" id="stay-page" class="approval-stay hidden">停留在此页</button>
+  <p id="close-hint" class="approval-muted" role="status">如果页面未关闭，请手动关闭此标签页。</p>
+  <p class="approval-result-management"><a href="/delegations">查看或管理已批准的授权</a></p>
+</section>
+<p id="done-signature" class="approval-signature hidden">LifeSpace · Authority</p>
 </main>
 </body></html>
