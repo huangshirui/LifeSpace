@@ -35,19 +35,19 @@ test("Account Center is not the old OAuth Consent/parallel overview implementati
 test("Account Center and standalone authorization pages use context-specific browser titles",()=>{
   for(const file of ["center.html","index.html","delegations.html"]){
     const page=readFileSync(new URL("../public/"+file,import.meta.url),"utf8");
-    assert.match(page,/<title>账户中心<\\/title>/u,file);
-    assert.doesNotMatch(page,/AISR Account|AISR\\s*<|\\bAISR\\b/u,file);
+    assert.match(page,/<title>账户中心<\/title>/u,file);
+    assert.doesNotMatch(page,/AISR Account|AISR\s*<|\bAISR\b/u,file);
   }
   const authorization=readFileSync(new URL("../public/delegation.html",import.meta.url),"utf8");
   const authorizationJs=readFileSync(new URL("../public/delegation.js",import.meta.url),"utf8");
-  assert.match(authorization,/<title>授权确认 · LifeSpace<\\/title>/u);
-  assert.match(authorizationJs,/document\\.title="授权确认 · LifeSpace"/u);
-  assert.match(authorizationJs,/document\\.title=\\(approved\\?"授权成功":"授权已拒绝"\\)\\+" · LifeSpace"/u);
-  assert.match(authorizationJs,/document\\.title=\\(expired\\?"授权已过期":"授权失败"\\)\\+" · LifeSpace"/u);
-  assert.match(html,/<strong>账户中心<\\/strong>/u);
-  assert.match(js,/document\\.title="账户中心"/u);
+  assert.match(authorization,/<title>授权确认 · LifeSpace<\/title>/u);
+  assert.match(authorizationJs,/document\.title="授权确认 · LifeSpace"/u);
+  assert.match(authorizationJs,/document\.title=\(approved\?"授权成功":"授权已拒绝"\)\+" · LifeSpace"/u);
+  assert.match(authorizationJs,/document\.title=\(expired\?"授权已过期":"授权失败"\)\+" · LifeSpace"/u);
+  assert.match(html,/<strong>账户中心<\/strong>/u);
+  assert.match(js,/document\.title="账户中心"/u);
   assert.doesNotMatch(html,/data-tab="(direct|event)"|data-tab-panel="(direct|event)"/u);
-  assert.doesNotMatch(js,/new Set\\(\\["oauth","delegations","direct"/u);
+  assert.doesNotMatch(js,/new Set\(\["oauth","delegations","direct"/u);
   assert.match(html,/其他应用内委托将在统一查询接入后显示/u);
 });
 test("Delegation cards expose all three lifetime labels and expiry without needing technical details",()=>{
