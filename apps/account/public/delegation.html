@@ -31,11 +31,11 @@
 <section class="card">
   <fieldset class="modes" aria-label="选择委托授权期限">
     <legend>允许访问多久？</legend>
-    <label class="radio-row"><input type="radio" name="delegation-mode" value="once" checked><span><strong>仅本次 <span class="approval-default">默认</span></strong><small id="once-description">批准后 30 分钟内有效</small></span></label>
+    <label class="radio-row"><input type="radio" name="delegation-mode" value="once" checked><span><strong>仅本次 <span id="once-default" class="approval-default">默认</span></strong><small id="once-description">批准后 30 分钟内有效</small></span></label>
     <div class="approval-timed">
       <label class="radio-row"><input type="radio" name="delegation-mode" value="timed"><span><strong>限时授权</strong><small>有效期内可重复执行上述操作，到期自动失效。</small></span></label>
       <div id="duration-options" class="approval-duration" role="group" aria-label="限时授权时长">
-        <label class="duration-choice"><input type="radio" name="delegation-duration" value="60" checked disabled><span>1 小时</span></label>
+        <label class="duration-choice"><input type="radio" name="delegation-duration" value="60" disabled><span>1 小时</span></label>
         <label class="duration-choice"><input type="radio" name="delegation-duration" value="1440" disabled><span>24 小时</span></label>
         <label class="duration-choice"><input type="radio" name="delegation-duration" value="10080" disabled><span>7 天</span></label>
       </div>
