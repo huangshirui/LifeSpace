@@ -1,0 +1,3 @@
+# Historical architecture diagrams / 历史架构图
+
+- [2026-11-20 LifeSpace / HomeMew / ALOHA actual architecture](LifeSpace_HomeMew_ALOHA_Actual_Architecture_2026-11-20.drawio): six-page editable diagrams.net snapshot, preserved byte-for-byte from PR #635. This is historical implementation evidence, not the current target architecture, a live deployment inventory, or a release/acceptance claim. Dynamic applications, Content, Assistant Lite and subsequent changes are not reflected. Consult the current `docs/architecture.md`, `docs/north-star.md`, and `docs/production/` for their respective authoritative scopes.

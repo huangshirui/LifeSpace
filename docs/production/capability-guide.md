@@ -6,22 +6,65 @@
 
 ## Production baseline
 
-- Release date: **2026-11-29 (UTC+8)**
-- Deployed release SHA: `1ca3e04c479d81c9330ad2692e3a177aaa662a96`
-- Production workflow: **[Platform #46276594641](https://github.com/huangshirui/LifeSpace/actions/runs/46276594641)** ✅
-- Production Core: Kernel `0.59.0`, schema `86`; Identity contract `0.19.0`, schema `20`.
-- Active Model Contract: `mct_e915b2c08bb199005f1fd438d3d3f41a98fa6cd148ea0a58c0cccf82e75b35a1`; 19 ordinary models verified; no semantic model republished in this run.
-- Independent rollouts: [Console #45943138606](https://github.com/huangshirui/LifeSpace/actions/runs/45943138606), `c744608`; [Account #46268834005](https://github.com/huangshirui/LifeSpace/actions/runs/46268834005), `7268db2`; [private MCP Adapter #46278461236](https://github.com/huangshirui/lifespace-adapters/actions/runs/46278461236), `5639fdd387fc5e8237bb2a43d207a6408628e2fa`.
-- Release confidence: exact candidate production deployment, APAC gate, live HTTP/schema, isolation, service authentication and Model Contract verified; new Batch live business testing is Staging-only (Agent Direct). Owner confirmed Production acceptance on 2026-11-30; detailed independent represented-user negative-path acceptance remains tracked in #499.
-- Documentation coverage: this updates the latest verified baseline and #665. Intervening releases since 2026-11-14 and older per-feature claims require reconciliation in [#670](https://github.com/huangshirui/LifeSpace/issues/670); historical evidence below is not a claim of latest-release E2E.
+- Release date: **2026-12-03 (UTC+8)**
+- Deployed release SHA: `fba334e79dbb82e0c1629a839b0aceabef88d453`
+- Production workflow: **[Platform #47029383520](https://github.com/huangshirui/LifeSpace/actions/runs/47029383520)** ✅
+- Production Core: Kernel `0.61.0`, schema `91`; Identity contract `0.19.0`, schema `20`.
+- Active Model Contract: `mct_30667b9b76908ebb91b7df81d4a5b86d46f98908c352436af623c6e6fab7fb9e`; verifier reported 19 baseline-manifest models, Task v11, no semantic model republished by the verifier. Additional dynamically published models are not enumerated by this baseline count.
+- Independent releases: [Console #45943138606](https://github.com/huangshirui/LifeSpace/actions/runs/45943138606), `c744608`; [Account #47075425265](https://github.com/huangshirui/LifeSpace/actions/runs/47075425265), `fba334e`; [private MCP Adapter #46278461236](https://github.com/huangshirui/lifespace-adapters/actions/runs/46278461236), `5639fdd` (last verified here; independently released).
+- Release confidence: exact Staging [#47015576780](https://github.com/huangshirui/LifeSpace/actions/runs/47015576780), provenance, APAC, migrations 87–91, HTTP/schema, isolation/bindings and Model Admin service authentication passed. The Account code-only production run passed. This is deployment evidence, not independent acceptance of every operation.
+- Reconciled historical releases: Nov 17–18, 23, 25–27, 29 and Dec 3. Remaining consumer acceptance and unverified historical claims stay tracked in #499, #646, #652, #670 and relevant capability issues.
 
 > 本页与成功的 production workflow 精确绑定。main、PR 或 staging 中的能力不能自动视为 Production；已部署也不等于已完成所有真实业务场景验收。
+
+### 2026-12-03 · Content、entity_ref 查询及授权确认
+
+- ✅ Production: opt-in Native Model Content capability (#672/#677/#681) with parent-owned text/link/file entries, independent version and Change evidence, parent-bound File isolation, canonical JSON and indexed File links. Schema 91 retains compatibility columns behind the JSON write surface; schema 92 cleanup (#683), governed runtime type publication and retrieval remain separate.
+- ✅ Production: #674 indexed filterable entity_ref contains for complete Person/Record identity; baseline Task subject is filterable (Task v11). Does not allow partial model-kind queries or grant target access.
+- ✅ Production: exact approved operation preview supports action operation identifiers and trusted display metadata in the delegation confirmation flow; independent Account release #47075425265. Current release candidate includes #687; subsequent main-only changes must not be inferred deployed.
+- Verification: exact platform and Account release workflows succeeded; real user-specific Content writes, encryption, OAuth approval and downstream consumer acceptance remain separate. No automatic application rollout or new grants.
 
 ### 2026-11-29 · OAuth MCP Native Batch / 批量写入（#665）
 
 - ✅ Production deployment: Core canonical OAuth operation projection v0.8 and private Adapter expose model-specific `batch_create`, `batch_update`, `batch_delete` for eligible Native models, 1–20 homogeneous items per call. Reuses Core `/models/batch`; default atomic consistency and ChangeSet; `atomicConsistency=false` preserves independent Bulk results. No new write engine, per-item Adapter HTTP loop, schema migration or new grant.
 - Exact model/operation, Space, OAuth scope (read + write), current server config and policy apply; Agent Direct and represented User remain separate. Represented execution uses the matching base create/update/delete Delegation; multi-item requires repeatable authority, including ancestor constraints. No mixed-model/operation, semantic-relation, External/Person or trusted bearer batch exposure in this OAuth release.
 - Staging evidence: after refreshing client discovery, six Activity/Anniversary tools appeared; synthetic Activity 20/20 create, update and delete, stale-version atomic rejection and unchanged first record, non-atomic partial success, Agent attribution and empty query after cleanup. 2026-11-30 Owner confirmed Production acceptance. This records owner signoff, not independent evidence of every represented-user negative-path scenario; detailed OAuth/Delegation security acceptance remains tracked in #499.
+
+### 2026-11-29 · 客户端字段加密 / Client-side field encryption (#663, #664, #666)
+
+- ✅ Production：Native Model Definition 可声明 `encrypted: true`，限 `string`、`text`、`file`、`file_list`；现有字段不得在明文/密文间切换，现有模型和既有数据不自动迁移。External 和 `file_ref_list` 不支持。Core 0.59.0/schema86；Model Control Plane 0.2.0。
+- ✅ Production：源 Space 密钥封套管理（migration 85）；Owner 在 Account → 我的空间 → 设置 → 数据加密初始化或修改密码。AES-256-GCM、Argon2id 本地派生（64 MiB/3/1）；服务端只保留封套和密文，不保存密码或明文密钥。密码遗失不可找回；修改密码仅重新包装同一 DEK，不撤回已复制密钥或密文。现有 Scope、Space/Grant 和当前 Model 权限继续约束密文访问。
+- ✅ Production：加密文本 CRUD / Batch / Bulk、typed storage/history；Native File（migration 86）须显式确认 lsf1，客户端加密后二进制上传，服务端流式处理，原始大小上限 100 MiB，密文额外 36 bytes。文件名/MIME/原始大小/ID 等元数据仍可见；禁止加密文件作为公开图标。不支持密文字段搜索、过滤、排序、聚合或服务端解密。
+- ✅ Production：Account BFF 0.9.0 与同源 browser Crypto SDK/KDF Worker 已部署，应用自己负责本地解锁、锁定、会话及明文使用。Core generic operation projection 保留加密标记及显式 opt-in；没有向 MCP/Agent 增加解密权限。
+- **验收边界**：同 SHA 的 Platform/Account Staging 和 Production workflow 均成功；APAC、HTTP、Cloudflare 隔离/绑定、service authentication、active Model Contract 全部通过。19 个现有模型和 active contract ID 未变；`publishedSemanticModels: []`。真实浏览器密码设置/修改、加密文本/文件远程往返、MCP 专项及目标设备 100 MiB 能力未独立验收。该平台发布不证明 ALOHA/HomeMew 接入；n8n #118 已合并但 npm 未发布。没有新 Console 或 private MCP Adapter rollout。Identity Smart Placement 短暂失败后重跑通过，#662 的重复故障治理另行跟踪。
+
+### 2026-11-27 · 历史生产能力与已知限制
+
+- **Person Directory governance (#660/#661)**：Console Space → Data Grants 可创建、展示、编辑及撤销独立 Person Directory Grant（`person_directory`，`resourceId=null`，仅 `read/write`）；Platform Admin 0.12.0，沿用同一 Core 权威存储、双重管理员证明及审计；不增加 Membership、整 Space 或普通模型权限。Stable Space `/grants` 不变，无迁移。 Owner 已确认 Staging 验收；真实 Production 浏览器 Grant 操作未独立复验。
+- **发布验证 (#662)**：首次 production 在 Identity Smart Placement 暂态分析状态失败；后续 Cloudflare 分析恢复 SUCCESS，重跑完整验证成功。Core 0.58.0/schema84、Identity 0.19.0/schema20 与 active Model Contract 不变；无需配置变更。
+- **2026-11-25 后续维护 (#656)**：Identity CIMD 请求标识真实 User-Agent，已由 [Production #45581359030](https://github.com/huangshirui/LifeSpace/actions/runs/45581359030) 发布；无能力层、Schema 或 Authority 变化，未证明解决 #580 上游 403。
+
+### 2026-11-25 · 已部署能力与已知限制
+
+- **已授权操作输入契约 (#646)**：具备精确批准的操作 selector 时可按需读取 Core 权威输入 Schema；Adapter 投影为 `lifespace.describe_user_delegation`。不读取记录、不消费单次委托、不新增 Grant，不使 generic invoke 获得权限。普通 Native PATCH 必需的 version 可被发现，缺失/无效 version 有有限的字段级错误信息。
+- **组合 OAuth User Delegation (#651)**：单次操作或 2–64 个不同精确操作，最多 8 个模型；Account 一次确认、各项独立 selector 与撤销，集合式 SQL 原子签发。通用 `/delegations/batch` 的 1..20 限制不变。Schema 83 已成功迁移；真实大组合签发、旧委托复用及 D1 消耗仍待专项实测。
+- **Semantic Relation (#652)**：Schema 84 的独立端点授权证据、单次消费及 standalone create/get/query/delete 已部署；源关系操作独立授权，目标使用同一当前 OAuth 上下文的独立 get selector。Core 重新核对双方 Authority、Policy、声明的谓词与实际端点；pair query 需明确两端 record refs；关系删除不删除记录。普通 update 不自动授予关系操作。Console/Account/Adapter 对应版本均已部署；每个 Server 仍需显式开放操作并完成相应审批。direct OAuth relation 执行和双 selector Batch 不在此发布范围。
+- **从上次文档基线至当前已部署快照**：Schema 80 User-only Space × User × Model Access Ceiling V1（None/Read/Write/Manage 或 inherit，仅收窄正向授权，Owner 豁免；Native/External 共用业务模型键）、81 文件清理索引、82 webhook endpoint 历史索引、Identity schema 20 OAuth client-reference 索引已包含在当前迁移链。当前 Authority eligibility 由 Core 提供；已部署的显式文件/关系/CRUD 委托能力以当前模型、Scope、Server、Provider 和批准契约为准。此处按本次已验证快照补齐此前文档滞后，不推断各中间发布日期或业务验收结果。
+- **未独立验证**：新三项能力真实 Production OAuth Agent E2E、现有长期 selector 跨发布继续使用、64 项上限与实测 D1 预算、跨授权拒绝、External 端点边界、健康等实际关系写回。历史发布时 #646/#651/#652 保持开放；现 #651 已关闭；#580 间歇上游 CIMD 403 未由本次修复证明解决。未发布 ALOHA、HomeMew、n8n nodes。
+
+### 2026-11-23 · MCP / File authority boundary and maintenance
+
+- Core/Console deployment [#45189083089](https://github.com/huangshirui/LifeSpace/actions/runs/45189083089) / [#45194627648](https://github.com/huangshirui/LifeSpace/actions/runs/45194627648) at `8014a66530957e1e9b7eb7cde35cf3d6efcc25f6`, Core 0.58.0/schema82, Identity 0.19.0/schema20, 19 baseline models. Model-bound native File read/upload, supported External File transfer, protocol-neutral authority eligibility and removal of MCP enrollment as an authority prerequisite; exact operation and current permission checks remain. Independent Account/Adapter rollout and actual File E2E are not established by this platform run.
+- Owner-only paired Resource Secret recovery [#45179161684](https://github.com/huangshirui/LifeSpace/actions/runs/45179161684) succeeded; no credential material is included here.
+
+### 2026-11-18 · 历史生产能力与已知限制
+
+- [Production #44244215052](https://github.com/huangshirui/LifeSpace/actions/runs/44244215052), exact SHA `fce1d434a1f3ed620e69158b1c434e4aeb5ba190`; [Staging #44242292198](https://github.com/huangshirui/LifeSpace/actions/runs/44242292198) successful. Core Kernel 0.55.0/schema82, Identity 0.19.0/schema20; 19 ordinary models and active Model Contract unchanged.
+- Previous [Production #44015053875](https://github.com/huangshirui/LifeSpace/actions/runs/44015053875) (`5da9a06a9c54b15985c6a7007c7e10ac71ec00b4`) first deployed Core 0.55.0/schema81, Identity 0.19.0/schema19, including V1 member Model Access Ceiling (#590), Native relation-query read amplification repair (#591), independent scheduled cadence/pending indexes (#594), co-batched Discovery authority/catalog (#589). Console and Account independently deployed that same SHA; Account duplicate External Connection card repair (#596). No downstream consumer rollout inferred.
+- Model Access Ceiling V1 is a current-state Space × User × Model restriction on the verified root, including Native and External; no row inherits existing positive access. None/read/write/manage can only narrow Membership/Data Grant. Owner exempt, ordinary governance requires existing eligible Owner/Admin; direct non-User roots, Person Directory, Kernel Space governance and per-record/field ACL remain out of scope. Existing governance administrators are trusted, not privacy-sandboxed. Staging tested direct/represented, discovery/history, owner/service and revoke/restore boundaries; production deployment does not imply a live user-specific mutation test.
+- #599 bounded Delegation-chain query, #600 endpoint-scoped Webhook history index (schema82), #601 OAuth Client child-reference indexes (Identity schema20) deployed; no authority or public model semantic changes. Savings require separate live workload measurement. No claim of eliminating D1 quota risk.
+- #543/#623/#625 Core staging and production both target Singapore (`aws:ap-southeast-1`), Identity both Smart; D1/R2 unchanged. Exact candidate production APAC gate passed directly (356 User + 282 Service + 324 Member observations, all completed, no failures; 324/324 paired Ceiling telemetry; no confirmation needed), actual production placement verified. This is staging APAC acceptance before production mutation, not Shanghai user latency. Absolute P50/P90 unchanged; attributable relative gate plus SQL/statement checks; no sample trimming. Transport interruptions (#615/#617), D1 throttling (#613), historical-event subscription policy (#618), Shanghai network diagnosis and Identity placement are follow-up, not current release blockers.
+- Account complete Space-management code #607 exists in the candidate repository but has not been independently released by this platform workflow; at this historical release the verified Account deployment was `5da9a06a9c54b15985c6a7007c7e10ac71ec00b4`. Real OAuth/MCP write/Delegation negative acceptance (#499) and intermittent CIMD upstream 403 (#580) remain independent. No new production UI acceptance claimed.
 
 ### 2026-11-14 · 历史生产能力与已知限制
 
@@ -259,9 +302,11 @@ LifeSpace Console 是平台自身的管理界面，不是普通消费者应用�
 7. Cloudflare isolation / bindings verification；
 8. canonical `lsp_svc_*` service authentication + active Model Contract verification。
 
-2026-11-14 (UTC+8) [Production #43605536269](https://github.com/huangshirui/LifeSpace/actions/runs/43605536269) exact candidate `95c3fb5d4d40a88cf68f9e32a65aedb9c4dfa159` completed all three jobs (provenance, APAC gate, deploy/verify). Core 0.54.0 / schema79; Identity 0.19.0 / schema19; 19 active models including Activity v3. Account same SHA independently deployed. Previous security release and intervening deployment are recorded in Changelog. On 2026-11-15 real CIMD authorization, Discovery, Person preview, paginated read and cold-cache reconnect/revoke succeeded. #580 remains open for intermittent upstream 403; full acceptance matrix #499 remains independent.
+历史发布记录：2026-11-14 (UTC+8) [Production #43605536269](https://github.com/huangshirui/LifeSpace/actions/runs/43605536269) exact candidate `95c3fb5d4d40a88cf68f9e32a65aedb9c4dfa159` completed all three jobs (provenance, APAC gate, deploy/verify). Core 0.54.0 / schema79; Identity 0.19.0 / schema19; 19 active models including Activity v3. Account same SHA independently deployed. Previous security release and intervening deployment are recorded in Changelog. On 2026-11-15 real CIMD authorization, Discovery, Person preview, paginated read and cold-cache reconnect/revoke succeeded. #580 remains open for intermittent upstream 403; full acceptance matrix #499 remains independent.
 
-Production runtime signing material、Bootstrap Secret 与 Core↔Identity shared authentication secret 由本次 workflow 证实原值保留；`sync_production_bootstrap_secret=false`、`repair_core_identity_shared_secret=false`。真实 `lsp_svc_* -> Core -> Identity introspection` 使用专门配置的 Model Admin Service Token 通过，并验证 Active Model Contract；正常发布不创建 Bootstrap 临时生产身份。生产 R2 S3 签名凭据与 Notion Adapter 的独立生产 Secret 由该 workflow 同步和验证。
+在上述 11 月 14 日历史发布中，Production runtime signing material、Bootstrap Secret 与 Core↔Identity shared authentication secret 由 workflow 证实原值保留；`sync_production_bootstrap_secret=false`、`repair_core_identity_shared_secret=false`。真实 `lsp_svc_* -> Core -> Identity introspection` 使用专门配置的 Model Admin Service Token 通过，并验证 Active Model Contract；正常发布不创建 Bootstrap 临时生产身份。生产 R2 S3 签名凭据与 Notion Adapter 的独立生产 Secret 由该 workflow 同步和验证。
+
+最新验证：2026-12-03 [Production #47029383520](https://github.com/huangshirui/LifeSpace/actions/runs/47029383520) 的三个 Job 全部成功，迁移前 schema 86、完成后 schema 91；Identity schema 20；APAC、HTTP、隔离与 Model Contract 验证通过。详见 Changelog。
 
 ### Creation Draft retirement
 
