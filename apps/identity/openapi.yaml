@@ -724,7 +724,28 @@ paths:
                 userId: { type: string, pattern: '^usr_' }
                 spaceId: { type: string, pattern: '^spc_' }
       responses:
-        '200': { description: Current active state and allowed scopes; false when authorization revoked, not opted in or any dimension mismatches }
+        '200':
+          description: Current active state and allowed scopes; false when authorization revoked, not opted in or any dimension mismatches. Names are non-authorizing metadata, only returned for an exact active binding.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [active]
+                    properties:
+                      active: { type: boolean }
+                      scopes: { type: array, items: { type: string } }
+                      presentation:
+                        type: object
+                        additionalProperties: false
+                        properties:
+                          clientName: { type: string, description: Registered client-supplied name; not proof of vendor identity. }
+                          applicationName: { type: string }
+                          agentName: { type: string }
+                          verifiedVendor: { const: false }
         '400': { description: Invalid exact-bound context }
         '401': { description: Private Core service proof missing }
   /oauth/revoke:
