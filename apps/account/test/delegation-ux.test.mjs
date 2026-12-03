@@ -17,7 +17,7 @@ function harness(){
   const groupByRadio=new Map();
   const nodes=new Map([...html.matchAll(/\bid="([^"]+)"/gu)].map(m=>[m[1],create()]));
   const radios=radioGroup(["once","timed","until_revoked"],"once");
-  const durations=radioGroup(["60","1440","10080"],"60");
+  const durations=radioGroup(["60","1440","10080"],null);
   for(const group of [radios,durations])for(const radio of group)groupByRadio.set(radio,group);
   const groupFor=s=>s.includes('name="delegation-duration"')?durations:radios;
   const calls=[];
@@ -79,6 +79,7 @@ test("long-term authorization and exact relation deletion remain distinct",()=>{
   assert.equal(h.nodes.get("approve").textContent,"允许长期访问");
   assert.match(h.nodes.get("lifetime-warning").textContent,/不会自动过期/u);
   assert.equal(h.radios[2].checked,true);
+  assert.equal(h.durations.some(d=>d.checked),false);
 });
 
 test("dynamic model and Action display use exact server metadata, not a local dictionary",()=>{
@@ -117,6 +118,7 @@ test("any duration radio directly selects timed mode and exact existing payload"
     const h=harness();
     h.set([{modelKey:"activity",operation:"query"}]);
     assert.equal(h.nodes.get("approve").textContent,"允许本次访问");
+    assert.equal(h.durations.some(d=>d.checked),false);
     h.chooseDuration(value);
     assert.equal(h.radios[1].checked,true);
     assert.equal(h.radios[0].checked,false);
