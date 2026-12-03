@@ -46,6 +46,20 @@ describe("Workflow Model Definition", () => {
     expect(result.definition.actions?.reopen.set.completedAt).toBeNull();
   });
 
+  it("accepts bounded human-readable Action titles without changing execution access", () => {
+    const input = structuredClone(RELATION_WORKFLOW_MODEL_DEFINITION);
+    input.actions!.restore.title = "恢复记录";
+    const result = validateModelDefinition(input);
+    expect(result.valid).toBe(true);
+    if (!result.valid) return;
+    expect(result.definition.actions?.restore).toMatchObject({title:"恢复记录",access:"write",set:{status:"open"}});
+    for(const title of [" ","x".repeat(201),123]){
+      const invalid=structuredClone(input);
+      invalid.actions!.restore.title=title as string;
+      expect(codes(invalid)).toContain("INVALID_ACTION_TITLE");
+    }
+  });
+
   it("rejects actor.type assignments whose target enum omits a supported Actor type", () => {
     const input = structuredClone(TASK_MODEL_DEFINITION) as typeof TASK_MODEL_DEFINITION;
     input.fields.completedByType.values = ["user", "service", "device"];
