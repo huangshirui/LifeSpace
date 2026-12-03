@@ -60,7 +60,13 @@ function updateLifetime(){
   const upload=items.some(item=>uploadOps.has(item.operation));
   if(once){once.disabled=upload;if(upload&&once.checked&&timed)timed.checked=true;}
   const mode=chosenMode();
-  document.querySelectorAll('input[name="delegation-duration"]').forEach(el=>el.disabled=false);
+  const durationRadios=[...document.querySelectorAll('input[name="delegation-duration"]')];
+  for(const el of durationRadios){
+    el.disabled=false;
+    if(mode!=="timed")el.checked=false;
+  }
+  if(mode==="timed"&&!durationRadios.some(el=>el.checked))durationRadios[0].checked=true;
+  show("once-default",!upload);
   $("once-description").textContent=upload?"上传需要多个步骤，不支持仅本次授权。":items.length>1?"每项操作最多执行一次，批准后 30 分钟内有效。":"最多执行一次，批准后 30 分钟内有效。";
   const duration=durationLabel();
   $("approve").textContent=mode==="once"?"允许本次访问":mode==="timed"?"允许访问 "+duration:"允许长期访问";
