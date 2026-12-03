@@ -254,7 +254,113 @@
         ],
         "responses": {
           "200": {
-            "description": "Sanitized exact App/Space/Resource and one operation or 2-8 separately bounded operations for the verified Account User"
+            "description": "Sanitized exact App/Space/Resource and one operation or 2-64 separately bounded operations across at most 8 models for the verified Account User. Core-owned presentation is optional during rollout and does not grant authority.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "presentation": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "clientName",
+                            "applicationName",
+                            "agentName",
+                            "spaceName",
+                            "verifiedVendor",
+                            "operations"
+                          ],
+                          "properties": {
+                            "clientName": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "maxLength": 200,
+                              "description": "Registered name, not verified vendor identity."
+                            },
+                            "applicationName": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "maxLength": 200
+                            },
+                            "agentName": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "maxLength": 200
+                            },
+                            "spaceName": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "maxLength": 200
+                            },
+                            "verifiedVendor": {
+                              "const": false
+                            },
+                            "operations": {
+                              "type": "array",
+                              "minItems": 1,
+                              "maxItems": 64,
+                              "items": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                  "modelKey",
+                                  "operation",
+                                  "access",
+                                  "modelName",
+                                  "operationName"
+                                ],
+                                "properties": {
+                                  "modelKey": {
+                                    "type": "string",
+                                    "maxLength": 70
+                                  },
+                                  "operation": {
+                                    "type": "string",
+                                    "maxLength": 90
+                                  },
+                                  "access": {
+                                    "enum": [
+                                      "read",
+                                      "write"
+                                    ]
+                                  },
+                                  "modelName": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ],
+                                    "maxLength": 200
+                                  },
+                                  "operationName": {
+                                    "type": "string",
+                                    "maxLength": 200
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "401": {
             "description": "Account session required"
