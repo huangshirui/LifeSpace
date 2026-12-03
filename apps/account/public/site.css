@@ -83,7 +83,7 @@
 .delegation-approval .radio-row:last-child{margin-bottom:0}
 .delegation-approval .radio-row strong{font-size:14px}
 .delegation-approval .radio-row small{font-size:13px;color:#526a80}
-.approval-default{display:inline!important;font-size:11px;font-weight:500;color:#64778a;margin-left:6px}
+.delegation-approval .radio-row .approval-default{display:inline;font-size:11px;font-weight:500;color:#64778a;margin-left:6px}
 .delegation-approval .radio-row:has(input:disabled){background:#f4f6f8;cursor:not-allowed}
 .delegation-approval .radio-row:has(input:disabled) strong{color:#637588}
 .delegation-approval .approval-timed{border:1px solid #e6ebf1;border-radius:10px;margin-bottom:10px;overflow:hidden}
