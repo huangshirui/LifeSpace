@@ -5,8 +5,17 @@ const readOps=new Set(["get","query","file_read","content_list","content_file_re
 const deleteOps=new Set(["delete","content_delete","relation_delete"]);
 const writeOps=new Set(["create","update","file_upload","content_create","content_update","content_file_upload","relation_create"]);
 const uploadOps=new Set(["file_upload","content_file_upload"]);
-const operationLabel=item=>Object.hasOwn(labels,item.operation)?labels[item.operation]:
-  item.operationName&&item.operationName!==item.operation?item.operationName:"执行 "+item.operation;
+// Generic language fallback for existing untitled Actions, not a model or permission registry.
+const actionVerbs=Object.freeze({complete:"完成",cancel:"取消",reopen:"重新打开",pause:"暂停",resume:"恢复",achieve:"达成",abandon:"放弃",fulfill:"实现",archive:"归档",restore:"恢复",retire:"退役"});
+function operationLabel(item){
+  if(Object.hasOwn(labels,item.operation))return labels[item.operation];
+  if(item.operation.startsWith("action:")){
+    const key=item.operation.slice(7);
+    if(item.operationName&&item.operationName!==key&&item.operationName!==item.operation)return item.operationName;
+    return Object.hasOwn(actionVerbs,key)?actionVerbs[key]+"（"+key+"）":"执行业务操作："+key;
+  }
+  return item.operationName&&item.operationName!==item.operation?item.operationName:"执行 "+item.operation;
+}
 const operationAccess=item=>item.access??(readOps.has(item.operation)?"read":writeOps.has(item.operation)||deleteOps.has(item.operation)?"write":null);
 const shortId=value=>value.slice(0,4)+"…"+value.slice(-8);
 function clientLabel(value){
