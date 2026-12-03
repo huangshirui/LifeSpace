@@ -8,50 +8,46 @@
 <link rel="stylesheet" href="/site.css"><script type="module" src="/delegation.js"></script>
 </head>
 <body class="delegation-approval">
-<header class="topbar"><a class="wordmark" href="/" aria-label="账户中心"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></svg></span><span class="brand-name">账户中心</span></a><span class="top-context">安全授权</span></header>
 <main class="main">
-<section class="masthead"><h1>授权确认</h1><p>确认后，Agent 才能代表你执行下列操作。这不是新的应用连接授权。</p></section>
+<div class="approval-brand"><a href="/" class="approval-brand-name">LifeSpace <span>账户中心</span></a><span>安全授权</span></div>
+<section class="masthead"><h1 id="page-title">授权确认</h1><p>请确认以下访问范围及授权期限</p></section>
 <div id="loading" class="state" role="status">正在检查登录身份与授权申请…</div>
 <div id="error" class="state state-error hidden" role="alert"><strong>无法确认这次委托</strong><p id="error-message"></p><button type="button" id="retry">重新检查</button></div>
 <div id="content" class="content hidden">
 <section class="card approval-requester">
-  <div class="approval-client">
-    <span class="client-avatar" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="14" rx="4"/><path d="M12 7V3M8 12h.01M16 12h.01M9 17h6"/></svg></span>
-    <div><h2 id="client-label"></h2><p>请求代表你访问数据</p></div>
-  </div>
-  <p class="approval-muted">客户端名称来自注册信息，品牌身份未经验证。</p>
+  <p class="approval-source"><span id="client-origin"></span> · 客户端名称来自注册信息，品牌身份未经验证</p>
   <dl class="approval-summary">
+    <div><dt>目标应用</dt><dd id="application-label"></dd></div>
     <div><dt>数据空间</dt><dd id="space-label"></dd></div>
-    <div><dt>应用</dt><dd id="application-label"></dd></div>
     <div><dt>执行者</dt><dd id="agent-label"></dd></div>
   </dl>
   <div class="approval-reason"><h3>申请原因</h3><p id="reason"></p><p class="approval-muted">由申请方提供，不会限制实际授权范围。</p></div>
 </section>
 <section class="card">
-  <div class="section-title"><div><h2>申请的权限</h2><p id="operation-count"></p></div></div>
+  <div class="section-title"><div><h2>申请访问的权限</h2><p id="operation-count"></p></div></div>
   <ul class="approval-operations" id="operations-list" aria-label="本次申请的具体操作"></ul>
   <p id="operation-warning" class="approval-risk" role="status"></p>
 </section>
 <section class="card">
   <fieldset class="modes" aria-label="选择委托授权期限">
-    <legend>允许授权多久？</legend>
-    <label class="radio-row"><input type="radio" name="delegation-mode" value="once" checked><span><strong>仅本次（默认）</strong><small id="once-description">批准后 30 分钟内有效</small></span></label>
+    <legend>允许访问多久？</legend>
+    <label class="radio-row"><input type="radio" name="delegation-mode" value="once" checked><span><strong>仅本次 <span class="approval-default">默认</span></strong><small id="once-description">批准后 30 分钟内有效</small></span></label>
     <div class="approval-timed">
-      <label class="radio-row"><input type="radio" name="delegation-mode" value="timed"><span><strong>限时授权</strong><small>有效期内可重复执行，到期自动失效。</small></span></label>
-      <div id="duration-options" class="approval-duration hidden">
-        <label for="duration">授权时长</label>
-        <select id="duration" disabled>
-          <option value="60">1 小时</option><option value="1440">24 小时</option><option value="10080">7 天</option>
-        </select>
+      <label class="radio-row"><input type="radio" name="delegation-mode" value="timed"><span><strong>限时授权</strong><small>有效期内可重复执行上述操作，到期自动失效。</small></span></label>
+      <div id="duration-options" class="approval-duration" role="group" aria-label="限时授权时长">
+        <label class="duration-choice"><input type="radio" name="delegation-duration" value="60" checked disabled><span>1 小时</span></label>
+        <label class="duration-choice"><input type="radio" name="delegation-duration" value="1440" disabled><span>24 小时</span></label>
+        <label class="duration-choice"><input type="radio" name="delegation-duration" value="10080" disabled><span>7 天</span></label>
       </div>
     </div>
-    <label class="radio-row"><input type="radio" name="delegation-mode" value="until_revoked"><span><strong>长期授权</strong><small>可以重复执行，不会自动到期；你可随时撤销。</small></span></label>
+    <label class="radio-row"><input type="radio" name="delegation-mode" value="until_revoked"><span><strong>长期授权</strong><small>持续有效，直到你主动撤销授权。</small></span></label>
   </fieldset>
-  <p id="lifetime-warning" class="capability-note" aria-live="polite"></p>
-  <p class="capability-note">每次执行仍须满足当前应用、空间、模型权限及记录策略。<a href="/delegations" target="_blank" rel="noopener noreferrer">管理或撤销已批准授权</a>。</p>
+  <p id="lifetime-warning" class="capability-note hidden" aria-live="polite"></p>
+  <p class="capability-note">你可以随时在账户中心<a href="/delegations" target="_blank" rel="noopener noreferrer">查看或撤销授权</a>。</p>
   <details class="delegation-details">
     <summary>查看技术与安全详情</summary>
     <dl class="delegation-detail-list">
+      <div class="delegation-detail-row"><dt>注册客户端</dt><dd id="client-label"></dd></div>
       <div class="delegation-detail-row"><dt>执行者 Agent ID</dt><dd><code id="agent"></code></dd></div>
       <div class="delegation-detail-row"><dt>Application ID</dt><dd><code id="application"></code></dd></div>
       <div class="delegation-detail-row"><dt>OAuth Client ID</dt><dd><code id="client"></code></dd></div>
@@ -59,12 +55,13 @@
       <div class="delegation-detail-row"><dt>Resource URL</dt><dd><code id="resource"></code></dd></div>
       <div class="delegation-detail-row"><dt>精确操作</dt><dd id="exact-operations"></dd></div>
     </dl>
-    <p class="capability-note">确认链接本身不是授权凭证。申请原因仅供参考；批准后仍由服务端校验当前权限。</p>
+    <p class="capability-note">客户端名称来自注册信息，品牌身份未经验证。这不是新的应用连接授权。确认链接本身不是授权凭证；每次执行仍须满足当前应用、空间、模型权限及记录策略。</p>
   </details>
 </section>
-<footer class="actions approval-actions">
-  <div class="approval-action-meta"><div class="signed-user" id="user"></div><div class="approval-muted">申请确认截止：<time id="expiry"></time></div></div>
-  <div class="buttons"><button id="deny" type="button" class="ghost">拒绝</button><button id="approve" type="button" class="primary">仅允许本次</button></div>
+<footer class="approval-actions">
+  <div class="buttons"><button id="deny" type="button" class="ghost">拒绝</button><button id="approve" type="button" class="primary">允许本次访问</button></div>
+  <div class="approval-action-meta"><p class="approval-muted">本次授权申请须在 <time id="expiry"></time> 前确认</p><p class="signed-user" id="user"></p></div>
+  <p class="approval-signature">LifeSpace · Authority</p>
 </footer>
 </div>
 <div id="done" class="state hidden" role="status" aria-live="polite"><strong id="done-title"></strong><p id="done-message"></p><p>请返回原来的 Agent 对话继续，或前往 <a href="/delegations">授权管理</a> 撤销。</p></div>
