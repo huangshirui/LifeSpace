@@ -2,6 +2,15 @@
 
 本文件只记录**已经成功发布到 production** 的变化。开发中、staging、PR 或 main 上的变化不得提前写成 production changelog。
 
+## 2026-12-03 (UTC+8) — Delegation approval UX / 授权展示与 Action 兼容 #686
+
+- **Verified release:** `fba334e79dbb82e0c1629a839b0aceabef88d453`; [Platform #47029383520](https://github.com/huangshirui/LifeSpace/actions/runs/47029383520), [Account #47075425265](https://github.com/huangshirui/LifeSpace/actions/runs/47075425265), exact Staging [#47015576780](https://github.com/huangshirui/LifeSpace/actions/runs/47015576780) and [#47028181777](https://github.com/huangshirui/LifeSpace/actions/runs/47028181777) all successful. Main CI [#47014743300](https://github.com/huangshirui/LifeSpace/actions/runs/47014743300) passed.
+- **Versions:** Core 0.61.0/schema91, Identity 0.19.0/schema20, active Model Contract `mct_30667b9b76908ebb91b7df81d4a5b86d46f98908c352436af623c6e6fab7fb9e`; 19 manifest models, no semantic model republished in this run. Production Identity V103/Core V161/Account V11 all 100% active. No migration introduced specifically by #686 (cumulative platform schema advanced since prior baseline).
+- **Changed:** Core 的 Account-only 授权预览提供精确有序的 Model/Operation/access 和权威名称投影；Identity 注册客户端名称不是品牌验证。Account 不再维护独立业务操作白名单，缺少或错配 Core 操作投影时拒绝展示。Workflow Action 可声明可选 title；旧模型未重新发布，仍使用原 Key 回退。批准范围、期限、CSRF、撤销与执行授权规则不变。
+- **Acceptance and limits:** exact-candidate APAC and production verification and Account convergence passed; Owner selected real Production UI/Action acceptance, not yet confirmed. #686 remains open. Other historical release gaps remain tracked in #670.
+
+---
+
 ## 2026-11-29 (UTC+8) — OAuth MCP Native Batch / 批量写入 #665
 
 - **Verified releases:** [Platform #46276594641](https://github.com/huangshirui/LifeSpace/actions/runs/46276594641) at `1ca3e04c479d81c9330ad2692e3a177aaa662a96`; [private MCP Adapter #46278461236](https://github.com/huangshirui/lifespace-adapters/actions/runs/46278461236) at `5639fdd387fc5e8237bb2a43d207a6408628e2fa`; exact Staging [#46270242200](https://github.com/huangshirui/LifeSpace/actions/runs/46270242200) and [#46271515304](https://github.com/huangshirui/lifespace-adapters/actions/runs/46271515304) successful. Production APAC, HTTP/schema/isolation, Model Admin service authentication and Adapter isolation/credential gate passed.
