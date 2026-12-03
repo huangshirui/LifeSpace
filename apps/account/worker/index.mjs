@@ -534,8 +534,9 @@ export async function accountFetch(req, env) {
     const selected=composite?operations:[{modelKey:preview.modelKey,operation:preview.operation}];
     const presentation=preview.presentation;
     let projected;
-    // Additive rollout: an older Core may omit presentation; never infer identity verification.
-    if(presentation!==undefined){
+    // A current, exact Core projection is mandatory; an older Core cannot establish
+    // the operation semantics. Deploy Core before Account. Null labels are supported.
+    {
       const name=value=>value===null||safeText(value,200);
       if(!isObject(presentation)||presentation.verifiedVendor!==false
         || ![presentation.clientName,presentation.applicationName,presentation.agentName,presentation.spaceName].every(name)
@@ -557,7 +558,7 @@ export async function accountFetch(req, env) {
         modelKey:item.modelKey,operation:item.operation,
       }))}:{modelKey:preview.modelKey,operation:preview.operation}),
       reason:preview.reason, expiresAt:preview.expiresAt,
-      ...(projected?{presentation:projected}:{}),
+      presentation:projected,
     } });
   }
 
