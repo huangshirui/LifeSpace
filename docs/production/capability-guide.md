@@ -6,16 +6,21 @@
 
 ## Production baseline
 
-- Release date: **2026-11-29 (UTC+8)**
-- Deployed release SHA: `1ca3e04c479d81c9330ad2692e3a177aaa662a96`
-- Production workflow: **[Platform #46276594641](https://github.com/huangshirui/LifeSpace/actions/runs/46276594641)** ✅
-- Production Core: Kernel `0.59.0`, schema `86`; Identity contract `0.19.0`, schema `20`.
-- Active Model Contract: `mct_e915b2c08bb199005f1fd438d3d3f41a98fa6cd148ea0a58c0cccf82e75b35a1`; 19 ordinary models verified; no semantic model republished in this run.
-- Independent rollouts: [Console #45943138606](https://github.com/huangshirui/LifeSpace/actions/runs/45943138606), `c744608`; [Account #46268834005](https://github.com/huangshirui/LifeSpace/actions/runs/46268834005), `7268db2`; [private MCP Adapter #46278461236](https://github.com/huangshirui/lifespace-adapters/actions/runs/46278461236), `5639fdd387fc5e8237bb2a43d207a6408628e2fa`.
-- Release confidence: exact candidate production deployment, APAC gate, live HTTP/schema, isolation, service authentication and Model Contract verified; new Batch live business testing is Staging-only (Agent Direct). Owner confirmed Production acceptance on 2026-11-30; detailed independent represented-user negative-path acceptance remains tracked in #499.
-- Documentation coverage: this updates the latest verified baseline and #665. Intervening releases since 2026-11-14 and older per-feature claims require reconciliation in [#670](https://github.com/huangshirui/LifeSpace/issues/670); historical evidence below is not a claim of latest-release E2E.
+- Release date: **2026-12-03 (UTC+8)**
+- Deployed release SHA: `fba334e79dbb82e0c1629a839b0aceabef88d453`
+- Production workflows: **[Platform #47029383520](https://github.com/huangshirui/LifeSpace/actions/runs/47029383520)** ✅; **[Account #47075425265](https://github.com/huangshirui/LifeSpace/actions/runs/47075425265)** ✅.
+- Production Core: Kernel `0.61.0`, schema `91`; Identity contract `0.19.0`, schema `20`.
+- Active Model Contract: `mct_30667b9b76908ebb91b7df81d4a5b86d46f98908c352436af623c6e6fab7fb9e`; release manifest count 19; no semantic model republished in this run (workflow evidence).
+- Independent rollouts: Account at the same SHA above; last previously documented [Console #45943138606](https://github.com/huangshirui/LifeSpace/actions/runs/45943138606) and [private MCP Adapter #46278461236](https://github.com/huangshirui/lifespace-adapters/actions/runs/46278461236) are historical evidence, not reverified here.
+- Release confidence: exact candidate Staging, APAC gate, Platform production verification and Account production convergence passed; Cloudflare current Identity V103/Core V161/Account V11 at 100% traffic. Owner elected to perform real authorization UI and Action E2E on Production; still pending (#686).
+- Documentation coverage: latest verified release metadata and #686 are synchronized by this change. The earlier #665 evidence is retained; other intervening feature histories require reconciliation in [#670](https://github.com/huangshirui/LifeSpace/issues/670). This is not a claim that all historical feature rows have been revalidated.
 
-> 本页与成功的 production workflow 精确绑定。main、PR 或 staging 中的能力不能自动视为 Production；已部署也不等于已完成所有真实业务场景验收。
+> 已部署不等于已完成全部真实业务场景验收。
+
+### 2026-12-03 · Delegation Approval Experience / 委托授权展示（#686）
+
+- ✅ Production deployment: Core 的 Account-only 授权预览提供精确有序的 Model/Operation/access 和权威名称投影；Identity 注册客户端名称不是品牌验证。Account 不再维护独立业务操作白名单，缺少或错配 Core 操作投影时拒绝展示。Workflow Action 可声明可选 title；旧模型未重新发布，仍使用原 Key 回退。批准范围、期限、CSRF、撤销与执行授权规则不变。
+- Real Production browser approval/denial and dynamic Action authorization acceptance remains pending. No new migration introduced by #686 itself; the cumulative deployed platform is schema 91.
 
 ### 2026-11-29 · OAuth MCP Native Batch / 批量写入（#665）
 
