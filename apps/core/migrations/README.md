@@ -104,3 +104,8 @@ Prevents files uploaded specifically to Content from being attached through ordi
 ### 0091 Content JSON reference bridge
 
 Additive migration after schema 90; old Workers continue to use original payload columns, new Workers use JSON-only content_json_entries view. Active File references are backfilled from JSON and synchronized transactionally for both write paths; File delete guard uses indexed content_file_links. No old column removal in this migration. After bridge deployment and retirement of pre-bridge Workers, a separately reviewed migration can rebuild Content tables without text_value, link_url or file_id while preserving the stable JSON write surface, history and reference projection. Rollback to pre-bridge code is permitted only while compatibility columns remain and no new kinds exist. Verify populated migration, old/new writes, reference integrity and audit/CAS before deployment.
+
+
+### 0092 Final Content JSON-only storage
+
+Preflight checks schema 91, canonical payload equivalence and exact active File projection. Rebuild Content tables, retaining all canonical rows, history and delegation evidence without replaying consumption; remove all three legacy payload columns and compatibility sync triggers. Keep the schema-91 view and its mutation semantics so the current Staging Worker remains compatible during migration-before-deploy. Native File links derive from JSON; the indexed delete guard remains. Production baseline 86 can apply 87..92 consecutively without intermediate Worker deployments. No pre-bridge Content Worker rollback after 92; use schema-91-compatible Worker or the documented recovery procedure. Do not modify historical migrations.

@@ -134,3 +134,52 @@ test("schema 91 bridges old writers and JSON-only writers; references remain pro
     assert.equal(db.prepare("SELECT value FROM schema_metadata WHERE key='schema_version'").get().value,"91");
   }finally{db.close();}
 });
+
+test("schema 92 removes legacy columns, preserves all canonical data and supports the schema-91 Worker",()=>{
+  const db=fixture();
+  try{
+    db.exec(migration("0090_content_json_storage.sql"));
+    db.exec(migration("0091_content_json_reference_bridge.sql"));
+    const snapshots=()=>["content_json_entries","content_entry_changes","content_entry_change_delegations","content_file_links","delegations"].map(t=>db.prepare("SELECT * FROM "+t+" ORDER BY 1").all());
+    const before=snapshots();
+    db.exec(migration("0092_content_json_final_storage.sql"));
+    assert.deepEqual(snapshots(),before);
+    const columns=db.prepare("PRAGMA table_info(content_entries)").all();
+    assert.ok(columns.every(c=>!["text_value","link_url","file_id"].includes(c.name)));
+    assert.equal(columns.find(c=>c.name==="value_json").notnull,1);
+    assert.equal(db.prepare("SELECT count(*) n FROM sqlite_master WHERE name LIKE 'trg_content_json_legacy_%'").get().n,0);
+    assert.throws(()=>db.prepare("UPDATE files SET status='deleting' WHERE id=?").run(file),/CONTENT_FILE_IN_USE/);
+    assert.throws(()=>db.prepare("UPDATE content_json_entries SET title='hidden' WHERE id=?").run(id(1)),/CONTENT_PARENT_UNAVAILABLE/);
+    db.exec("UPDATE resource_records SET deleted_at=NULL WHERE id='parent'");
+    const {text_value,file_id,link_url,...base}=entry(5,"text");
+    insert(db,"content_json_entries",{...base,value_json:'"new writer"'});
+    db.prepare("UPDATE content_json_entries SET value_json=?,version=2 WHERE id=? AND version=1").run('"changed"',id(5));
+    assert.equal(db.prepare("SELECT value_json FROM content_entries WHERE id=?").get(id(5)).value_json,'"changed"');
+    assert.throws(()=>db.prepare("UPDATE content_entries SET value_json=NULL WHERE id=?").run(id(5)),/NOT NULL/);
+    assert.throws(()=>db.prepare("UPDATE content_json_entries SET value_json='invalid' WHERE id=?").run(id(5)),/CONTENT_VALUE_INVALID/);
+    const {text_value:_t,file_id:_f,link_url:_l,...fileBase}=entry(6,"file");
+    insert(db,"content_json_entries",{...fileBase,value_json:JSON.stringify({fileId:file})});
+    assert.equal(db.prepare("SELECT count(*) n FROM content_file_links").get().n,2);
+    assert.throws(()=>insert(db,"content_json_entries",{...fileBase,id:id(7),parent_record_id:"other",value_json:JSON.stringify({fileId:file})}),/CONTENT_FILE_UNAVAILABLE/);
+    assert.throws(()=>db.prepare("UPDATE content_json_entries SET value_json=? WHERE id=?").run(JSON.stringify({fileId:"fil_"+"b".repeat(32)}),id(6)),/CONTENT_FILE_UNAVAILABLE/);
+    db.prepare("UPDATE content_json_entries SET deleted_at='deleted',version=2 WHERE id=?").run(id(3));
+    assert.throws(()=>db.prepare("UPDATE files SET status='deleting' WHERE id=?").run(file),/CONTENT_FILE_IN_USE/);
+    db.prepare("UPDATE content_json_entries SET deleted_at='deleted',version=2 WHERE id=?").run(id(6));
+    assert.equal(db.prepare("SELECT count(*) n FROM content_file_links").get().n,0);
+    db.prepare("UPDATE files SET status='deleting' WHERE id=?").run(file);
+    assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(),[]);
+    assert.equal(db.prepare("SELECT value FROM schema_metadata WHERE key='schema_version'").get().value,"92");
+  }finally{db.close();}
+});
+
+test("schema 92 fails closed before DDL on missing active file projection",()=>{
+  const db=fixture();
+  try{
+    db.exec(migration("0090_content_json_storage.sql"));
+    db.exec(migration("0091_content_json_reference_bridge.sql"));
+    db.exec("DELETE FROM content_file_links");
+    assert.throws(()=>db.exec(migration("0092_content_json_final_storage.sql")),/CHECK constraint failed/);
+    assert.ok(db.prepare("PRAGMA table_info(content_entries)").all().some(c=>c.name==="file_id"));
+    assert.equal(db.prepare("SELECT value FROM schema_metadata WHERE key='schema_version'").get().value,"91");
+  }finally{db.close();}
+});
