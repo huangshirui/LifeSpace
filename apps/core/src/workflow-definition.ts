@@ -39,6 +39,8 @@ export type WorkflowBranchDefinition = {
 };
 
 export type WorkflowActionDefinition = {
+  /** Optional human-readable metadata; never used to authorize execution. */
+  title?: string;
   access: Extract<ModelAccess, "write" | "manage">;
   policy?: PolicyExpression;
   guards?: WorkflowGuardDefinition[];
@@ -317,11 +319,14 @@ export function validateWorkflowActions(
       continue;
     }
     for (const property of Object.keys(rawAction)) {
-      if (!["access", "policy", "guards", "branches", "set"].includes(property)) {
+      if (!["title", "access", "policy", "guards", "branches", "set"].includes(property)) {
         issue(issues, `${path}.${property}`, "UNKNOWN_PROPERTY", `Unsupported action property ${property}`);
       }
     }
 
+    const title=typeof rawAction.title==="string"?rawAction.title.trim():undefined;
+    if(rawAction.title!==undefined&&(!title||title.length>200))
+      issue(issues,`${path}.title`,"INVALID_ACTION_TITLE","title must contain 1-200 characters");
     const access = typeof rawAction.access === "string" ? rawAction.access : "";
     if (!ACTION_ACCESS.has(access)) {
       issue(issues, `${path}.access`, "INVALID_ACTION_ACCESS", "Workflow actions require write or manage access");
@@ -427,6 +432,7 @@ export function validateWorkflowActions(
 
     if (ACTION_KEY.test(actionKey) && ACTION_ACCESS.has(access) && Object.keys(set).length) {
       actions[actionKey] = {
+        ...(title?{title}:{}),
         access: access as WorkflowActionDefinition["access"],
         ...(policyResult.policy ? { policy: policyResult.policy } : {}),
         ...(rawAction.guards === undefined ? {} : { guards }),

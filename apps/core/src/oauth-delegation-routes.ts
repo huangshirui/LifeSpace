@@ -7,7 +7,8 @@ import { oauthMcpServerId, oauthRelationOperation } from "./mcp-oauth-server-pol
 import { batchBaseOperation, isOAuthBatchPath, type OAuthBatchSelection } from "./mcp-batch-operation";
 import { isSemanticRelationOperation, semanticRelationOperationAccess, SEMANTIC_RELATION_OPERATIONS, type SemanticRelationOperation } from "./semantic-relation-definition";
 import { getRuntimeModel } from "./model-registry";
-import { getExternalModel } from "./external-model";
+import { getExternalModel, externalAuthorityModel } from "./external-model";
+import { evaluateDelegationEligibleModels, projectPersonAuthorityOperations } from "./authority-capability-discovery";
 import { requirePersonDirectoryPermission } from "./authorization";
 import { delegationIssueStatements, delegationIssueDtos, prepareDelegationIssues } from "./delegation-routes";
 
@@ -278,7 +279,7 @@ async function liveConsent(env: Bindings, row: RequestRow, binding: Binding, sel
       }),
     });
   } catch { throw new ApiError("OAUTH_UNAVAILABLE", "Current OAuth authorization cannot be verified", 503); }
-  const result = response.ok ? await response.json<{data?:{active?:boolean;scopes?:unknown}}>().catch(()=>null) : null;
+  const result = response.ok ? await response.json<{data?:{active?:boolean;scopes?:unknown;presentation?:{clientName?:unknown;applicationName?:unknown;agentName?:unknown;verifiedVendor?:unknown}}}>().catch(()=>null) : null;
   const scopes = result?.data?.scopes;
   if (result?.data?.active !== true || !Array.isArray(scopes)) {
     throw new ApiError("OAUTH_AUTHORIZATION_REVOKED", "OAuth authorization is unavailable", 403);
@@ -294,7 +295,47 @@ async function liveConsent(env: Bindings, row: RequestRow, binding: Binding, sel
     const current=await serverOperation(env,binding.resource,row.source_space_id,op!.modelKey,op!.operation,cache);
     if (current!==required) throw fail();
   }
-  return scopes as string[];
+  return {scopes:scopes as string[],cache,identityPresentation:result.data.presentation};
+}
+
+// Projection only for an already verified Account request. Reuse the exact
+// current model descriptors from liveConsent; no extra per-operation lookups.
+const presentationName=(value:unknown,max=200):string|null=>typeof value==="string"&&value.trim()&&value.length<=max?value:null;
+async function accountPresentation(env:Bindings,row:RequestRow,binding:Binding,live:Awaited<ReturnType<typeof liveConsent>>,accountPrincipal:Principal){
+  const requested=requestedOperations(binding);
+  const identity=live.identityPresentation;
+  // The user and application are derived from the verified Account request and
+  // exact live Identity binding, never from browser input. Current model/Person
+  // eligibility gates *labels* only; a lost Grant cannot leak newly renamed
+  // metadata, and the user can still refuse the original exact request.
+  const user:Principal={type:"user",id:row.intended_user_id,clientId:row.application_id,scopes:live.scopes,tokenId:accountPrincipal.tokenId};
+  const candidates=requested.flatMap((op,index)=>{
+    if(op.modelKey===PERSON_MODEL)return [];
+    const native=live.cache.models.get(op.modelKey);
+    if(!native)return [];
+    const external=live.cache.external.get(op.modelKey);
+    const model=native.definition.origin==="external"?(external?externalAuthorityModel(external):null):native;
+    return model?[{index,model,required:accessOf(op.operation,op.requestedAccess)}]:[];
+  });
+  const person=requested.filter(op=>op.modelKey===PERSON_MODEL);
+  const [eligible,personOps]=await Promise.all([
+    evaluateDelegationEligibleModels(env,user,row.source_space_id,candidates.map(({model,required})=>({model,required}))),
+    person.length?projectPersonAuthorityOperations(env,user,row.source_space_id,person.map(op=>op.operation)):Promise.resolve([]),
+  ]);
+  const allowed=new Set(candidates.filter((_item,i)=>eligible[i]).map(item=>item.index));
+  requested.forEach((op,i)=>{if(op.modelKey===PERSON_MODEL&&personOps.includes(op.operation))allowed.add(i);});
+  const space=allowed.size?await env.DB.prepare("SELECT name FROM spaces WHERE id=? AND deleted_at IS NULL").bind(row.source_space_id).first<{name:string}>():null;
+  return {
+    clientName:presentationName(identity?.clientName),applicationName:presentationName(identity?.applicationName),
+    agentName:presentationName(identity?.agentName),verifiedVendor:false,spaceName:presentationName(space?.name),
+    operations:requested.map((op,index)=>{
+      const model=allowed.has(index)?live.cache.models.get(op.modelKey):null;
+      const action=ACTION.exec(op.operation);
+      return {modelKey:op.modelKey,operation:op.operation,access:accessOf(op.operation,op.requestedAccess),
+        modelName:allowed.has(index)&&op.modelKey===PERSON_MODEL?"人物":presentationName(model?.definition.display.singular),
+        operationName:action?presentationName(model?.definition.actions?.[action[1]]?.title)??action[1]:op.operation};
+    }),
+  };
 }
 function assertAgentOwner(principal: Principal, row: RequestRow, binding: Binding) {
   const x=agent(principal);
@@ -540,10 +581,11 @@ export function registerOAuthDelegationRoutes(app: App): void {
   app.get("/api/v1/me/oauth/delegation-requests/:requestId",async c=>{
     const loaded=await load(c.env,c.req.param("requestId"));
     assertAccountOwner(c.get("principal"),c.env,loaded.row);
-    await liveConsent(c.env,loaded.row,loaded.binding);
+    const live=await liveConsent(c.env,loaded.row,loaded.binding);
+    const presentation=await accountPresentation(c.env,loaded.row,loaded.binding,live,c.get("principal"));
     c.header("Cache-Control","no-store");
-    return c.json(success(summary(loaded.row,loaded.binding,
-      statusOf(loaded.row)==="approved"?await delegationIds(c.env,loaded.row.id):new Map(),loaded.items)));
+    return c.json(success({...summary(loaded.row,loaded.binding,
+      statusOf(loaded.row)==="approved"?await delegationIds(c.env,loaded.row.id):new Map(),loaded.items),presentation}));
   });
   app.post("/api/v1/me/oauth/delegation-requests/:requestId/:decision",async c=>{
     const loaded=await load(c.env,c.req.param("requestId"));
@@ -562,7 +604,7 @@ export function registerOAuthDelegationRoutes(app: App): void {
     }
     const current=statusOf(loaded.row);
     if (current!=="pending") throw new ApiError("AUTHORIZATION_REQUEST_NOT_PENDING","Approval is no longer pending",409);
-    const scopes=await liveConsent(c.env,loaded.row,loaded.binding);
+    const {scopes}=await liveConsent(c.env,loaded.row,loaded.binding);
     const now=new Date().toISOString();
     if (!isApprove) {
       await c.env.DB.prepare(
