@@ -23,14 +23,14 @@
 | Service Auth | OAuth `client_credentials` | ✅ | 面向第三方/策略控制服务 |
 | OAuth | Authorization code / PKCE, refresh / revoke, Resource-bound execution | ✅ | Identity 0.19.0 已部署；真实 Production CIMD 授权、撤销及重连通过；未重放旧 Token |
 | OAuth | Console-managed CIMD / DCR admission | ✅ | 当前 Identity 准入策略、网络和 limiter 约束；CIMD 显式 freshness 上限五分钟；ChatGPT 冷缓存上游 403 仍待解决 #580 |
-| MCP | Current Server configuration / enabled state | ✅ | Core schema 91；配置不产生底层 Authority |
-| MCP | Core generic Operation Projection / private protocol Adapter | ✅ | Core fba334e；Adapter 5639fdd 为本次核对的最后独立发布，不能以平台发布推断其更新或 E2E |
+| MCP | Current Server configuration / enabled state | ✅ | Core schema 92；配置不产生底层 Authority |
+| MCP | Core generic Operation Projection / private protocol Adapter | ✅ | Core eed0b25；Adapter 5639fdd 为本次核对的最后独立发布，不能以平台发布推断其更新或 E2E |
 | MCP | OAuth Native model Batch create/update/delete | ✅ | #665; 1–20 homogeneous Native items; existing atomic Batch / non-atomic Bulk; exact base authority; direct Staging 20/20 create/update/delete and cleanup verified |
 | MCP | Represented User Batch live acceptance | ❓ | Repeatable matching base Delegation required for multiple items; Owner confirmed Production acceptance 2026-11-30; independent once-only/revocation/selector evidence tracked in #499 |
 | OAuth | Core/Account Person Directory consent projection | ✅ | 已部署；历史 #581 Person preview/read 验收不代替最新 E2E |
 | MCP | Private Resource Server credential recovery | ✅ | #43602173685 actual synthetic negative-token probe passed after Adapter-only synchronization; real positive read and reconnect passed, #585 closed |
 | MCP | Real Production CIMD consent / discovery / read / cold-cache reconnect | ✅ | 2026-11-15 two successful cycles, old authorization revoked; #580 intermittent availability remains open |
-| MCP | Real Production OAuth/Delegation E2E on latest release | ❓ | 独立验收，不能用 Staging 或部署成功替代 |
+| MCP | Real Production OAuth/Delegation E2E on latest release | ❓ | Owner 已确认 #686 真实授权；完整 OAuth/Delegation 操作与安全负例覆盖仍由 #499 独立追踪 |
 | Space | Space membership | ✅ | 普通业务授权基础 |
 | Space | Data Grant | ✅ | 显式、可撤销的数据授权 |
 | Person | First-class Person Directory CRUD/list/search | ✅ | Kernel `per_*`，不是普通 metadata model |
@@ -77,7 +77,7 @@
 | Legacy | Creation Draft API/runtime/current storage | 🗑️ | 当前 API/contract/runtime 已移除，schema 53 删除 runtime table；历史 migrations 保留 |
 | Provenance | Generic Resource Provenance envelope | 🧭 | 当前 concept-only；无 production 平台能力 |
 | Console | Platform Console | ✅ | 独立 Production #45943138606，c744608；Person Directory Grant 治理及既有 Model Ceiling；真实浏览器操作另行验收 |
-| Account | Account Center / approval UI | ✅ | 独立 Production #47075425265，fba334e；授权确认 UX 和现有 Space 密钥设置；真实用户操作独立验收 |
+| Account | Account Center / approval UI | ✅ | 独立 Production #47089939429，eed0b25；#690/#693 独立确认页、直选时长、状态标题与结果页；Owner 已确认真实授权，其他操作及浏览器负例独立验收 |
 | Performance | OAuth execution context / live authorization optimization | ✅ | 保留独立 Core 实时授权；不宣称生产耗时提升 |
 | Control Plane | Identity Platform Admin API | ✅ | Identity `0.17.0` 普通 API 不再声明 Bootstrap 管理契约；必要 Seed/Break-glass 路由仍由独立 companion 管理 |
 | Control Plane | Bootstrap-free routine platform production release | ✅ | 默认保留 Identity Bootstrap Secret；Model Admin 通过预配置 `models:manage` Service Token 验证，不以 Bootstrap 日常创建身份 |
@@ -95,10 +95,10 @@
 | Performance | Scheduled cleanup and OAuth/webhook history indexes | ✅ | Core schema81/82、Identity schema20；保留历史/权限语义，不宣称真实成本降幅 |
 | Performance | Core D1 read/cadence/index optimizations | ✅ | #591/#594/#589/#599/#600/#601；保留当前权限、查询及调度语义；实际日用量继续观察 |
 | Performance | Core Singapore Placement and layered APAC acceptance | ✅ | #44244215052；Core 两环境目标区域一致、Identity Smart；绝对门槛不变，324/324 权限阶段证据，非上海实测 |
-| Runtime | Opt-in Native Content entries and File projection | ✅ | #672/#677/#681; schema91 JSON write bridge, text/link/file, parent authority, independent Change; legacy columns still present |
+| Runtime | Opt-in Native Content entries and File projection | ✅ | #672/#677/#681; schema92 canonical JSON, text/link/file, parent authority, independent Change; compatibility columns removed |
 | Runtime | Indexed complete entity_ref filter | ✅ | #674; Task v11 subject filterable, complete identity contains; no partial model-kind filter |
-| OAuth | Action operation identifiers and trusted delegation preview | ✅ | #687; platform and Account exact fba334e deployment; actual approval E2E independent |
-| Runtime | Content JSON-only physical cleanup (schema 92) | 🚧 | #683; not in verified schema91 production |
+| OAuth | Action operation identifiers and trusted delegation preview | ✅ | #687; platform and Account exact eed0b25 deployment; Owner confirmed actual authorization; full operation/security E2E remains independent |
+| Runtime | Content JSON-only physical cleanup (schema 92) | ✅ | #683; verified production #47087243364, compatibility columns removed |
 | Runtime | Governed runtime Content Type registration and retrieval | 🧭 | #681/#679/#680; shipped declarative catalog does not imply runtime registration or search |
 
 ## Client-side field encryption / 客户端字段加密
@@ -146,12 +146,12 @@ Active Model Contract: `mct_30667b9b76908ebb91b7df81d4a5b86d46f98908c352436af623
 ## Release binding
 
 - Release date: **2026-12-03 (UTC+8)**
-- Exact production SHA: `fba334e79dbb82e0c1629a839b0aceabef88d453`
-- Production workflow: **[Platform #47029383520](https://github.com/huangshirui/LifeSpace/actions/runs/47029383520)** ✅
-- Production Core: Kernel `0.61.0`, schema `91`; Identity contract `0.19.0`, schema `20`.
+- Exact production SHA: `eed0b252dd55a390e104f19bd8f956c7b8cc4d98`
+- Production workflow: **[Platform #47087243364](https://github.com/huangshirui/LifeSpace/actions/runs/47087243364)** ✅
+- Production Core: Kernel `0.61.0`, schema `92`; Identity contract `0.19.0`, schema `20`.
 - Active Model Contract: `mct_30667b9b76908ebb91b7df81d4a5b86d46f98908c352436af623c6e6fab7fb9e`; verifier reported 19 baseline-manifest models, Task v11, no semantic model republished by the verifier. Additional dynamically published models are not enumerated by this baseline count.
-- Independent releases: [Console #45943138606](https://github.com/huangshirui/LifeSpace/actions/runs/45943138606), `c744608`; [Account #47075425265](https://github.com/huangshirui/LifeSpace/actions/runs/47075425265), `fba334e`; [private MCP Adapter #46278461236](https://github.com/huangshirui/lifespace-adapters/actions/runs/46278461236), `5639fdd` (last verified here; independently released).
-- Release confidence: exact Staging [#47015576780](https://github.com/huangshirui/LifeSpace/actions/runs/47015576780), provenance, APAC, migrations 87–91, HTTP/schema, isolation/bindings and Model Admin service authentication passed. The Account code-only production run passed. This is deployment evidence, not independent acceptance of every operation.
+- Independent releases: [Console #45943138606](https://github.com/huangshirui/LifeSpace/actions/runs/45943138606), `c744608`; [Account #47089939429](https://github.com/huangshirui/LifeSpace/actions/runs/47089939429), `eed0b25`; [private MCP Adapter #46278461236](https://github.com/huangshirui/lifespace-adapters/actions/runs/46278461236), `5639fdd` (last verified here; independently released).
+- Release confidence: exact [Platform Staging #47084433026](https://github.com/huangshirui/LifeSpace/actions/runs/47084433026) and [Account Staging #47086542629](https://github.com/huangshirui/LifeSpace/actions/runs/47086542629), provenance, APAC, migration 92, HTTP/schema, isolation/bindings and Model Admin service authentication passed; Account code-only production passed. Owner confirmed real authorization on Production on 2026-12-03; not independent manual verification of every operation/browser/security variant.
 - Reconciled historical releases: Nov 17–18, 23, 25–27, 29 and Dec 3. Remaining consumer acceptance and unverified historical claims stay tracked in #499, #646, #652, #670 and relevant capability issues.
 
 Feature Matrix 状态必须由成功的 production workflow 明确推进，不以 main / staging / downstream consumer 状态代替 production 事实。
