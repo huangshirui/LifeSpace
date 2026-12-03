@@ -254,7 +254,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Sanitized exact App/Space/Resource and one operation or 2-64 separately bounded operations across at most 8 models for the verified Account User. Core-owned presentation is optional during rollout and does not grant authority.",
+            "description": "Sanitized exact App/Space/Resource and one operation or 2-64 separately bounded operations across at most 8 models for the verified Account User. Core-owned exact presentation is required and does not grant authority; missing labels are nullable.",
             "content": {
               "application/json": {
                 "schema": {
@@ -355,7 +355,10 @@
                             }
                           }
                         }
-                      }
+                      },
+                      "required": [
+                        "presentation"
+                      ]
                     }
                   }
                 }
