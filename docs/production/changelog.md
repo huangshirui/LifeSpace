@@ -2,6 +2,13 @@
 
 本文件只记录**已经成功发布到 production** 的变化。开发中、staging、PR 或 main 上的变化不得提前写成 production changelog。
 
+## 2026-12-03 (UTC+8) — Independent Console and private MCP Adapter rollout
+
+- **Console:** [#47136037867](https://github.com/huangshirui/LifeSpace/actions/runs/47136037867) at `eed0b252dd55a390e104f19bd8f956c7b8cc4d98`; independent production job passed provenance, Access, existing Worker credentials, isolated deployment and protected hostname checks. No platform schema or authority change from this rollout; no new browser business acceptance inferred.
+- **Private MCP Adapter:** [#47135267959](https://github.com/huangshirui/lifespace-adapters/actions/runs/47135267959) at `dbd63ad341ac5558c89eec09a8375e57eb224cf1`; exact Staging signoff/main CI and production protocol, isolation, live Identity credential verification and private-only deployment passed. [Adapter #82](https://github.com/huangshirui/lifespace-adapters/pull/82) projects six optional Core Content operations through existing direct/represented transport, preserving exact selectors and backward compatibility. Public MCP route, configured Server exposure and real consumer acceptance are not proved by this private deployment. No new platform migration or Grant.
+
+---
+
 ## 2026-12-03 (UTC+8) — Content JSON-only cleanup and standalone Delegation approval / 授权确认体验
 
 - **Verified release:** `eed0b252dd55a390e104f19bd8f956c7b8cc4d98`; [Platform Staging #47084433026](https://github.com/huangshirui/LifeSpace/actions/runs/47084433026), [Account Staging #47086542629](https://github.com/huangshirui/LifeSpace/actions/runs/47086542629), [Platform #47087243364](https://github.com/huangshirui/LifeSpace/actions/runs/47087243364), [Account #47089939429](https://github.com/huangshirui/LifeSpace/actions/runs/47089939429) all successful; exact main [Check #47081871804](https://github.com/huangshirui/LifeSpace/actions/runs/47081871804) passed. Cloudflare readback: Staging Identity V608/Core V728/Account V45; Production Identity V104/Core V166/Account V12, each 100% traffic.

@@ -24,7 +24,8 @@
 | OAuth | Authorization code / PKCE, refresh / revoke, Resource-bound execution | ✅ | Identity 0.19.0 已部署；真实 Production CIMD 授权、撤销及重连通过；未重放旧 Token |
 | OAuth | Console-managed CIMD / DCR admission | ✅ | 当前 Identity 准入策略、网络和 limiter 约束；CIMD 显式 freshness 上限五分钟；ChatGPT 冷缓存上游 403 仍待解决 #580 |
 | MCP | Current Server configuration / enabled state | ✅ | Core schema 92；配置不产生底层 Authority |
-| MCP | Core generic Operation Projection / private protocol Adapter | ✅ | Core eed0b25；Adapter 5639fdd 为本次核对的最后独立发布，不能以平台发布推断其更新或 E2E |
+| MCP | Core generic Operation Projection / private protocol Adapter | ✅ | Core eed0b25；private Adapter dbd63ad，独立发布 #47135267959；不能以私有部署推断公共 MCP E2E |
+| MCP | Optional Content operation projection | ✅ | Adapter #82 / private rollout #47135267959；六个可选 Core Content 操作、精确委托转发；公共 MCP/Server 配置与真实业务验收独立 |
 | MCP | OAuth Native model Batch create/update/delete | ✅ | #665; 1–20 homogeneous Native items; existing atomic Batch / non-atomic Bulk; exact base authority; direct Staging 20/20 create/update/delete and cleanup verified |
 | MCP | Represented User Batch live acceptance | ❓ | Repeatable matching base Delegation required for multiple items; Owner confirmed Production acceptance 2026-11-30; independent once-only/revocation/selector evidence tracked in #499 |
 | OAuth | Core/Account Person Directory consent projection | ✅ | 已部署；历史 #581 Person preview/read 验收不代替最新 E2E |
@@ -76,7 +77,7 @@
 | Change / Audit | Operation Attribution | ✅ | Application / Principal / Actor / Delegation / ChangeSet/Bulk correlation / occurredAt |
 | Legacy | Creation Draft API/runtime/current storage | 🗑️ | 当前 API/contract/runtime 已移除，schema 53 删除 runtime table；历史 migrations 保留 |
 | Provenance | Generic Resource Provenance envelope | 🧭 | 当前 concept-only；无 production 平台能力 |
-| Console | Platform Console | ✅ | 独立 Production #45943138606，c744608；Person Directory Grant 治理及既有 Model Ceiling；真实浏览器操作另行验收 |
+| Console | Platform Console | ✅ | 独立 Production #47136037867，eed0b25；Access 边界和 hostname 验证通过；真实浏览器操作另行验收 |
 | Account | Account Center / approval UI | ✅ | 独立 Production #47089939429，eed0b25；#690/#693 独立确认页、直选时长、状态标题与结果页；Owner 已确认真实授权，其他操作及浏览器负例独立验收 |
 | Performance | OAuth execution context / live authorization optimization | ✅ | 保留独立 Core 实时授权；不宣称生产耗时提升 |
 | Control Plane | Identity Platform Admin API | ✅ | Identity `0.17.0` 普通 API 不再声明 Bootstrap 管理契约；必要 Seed/Break-glass 路由仍由独立 companion 管理 |
@@ -150,7 +151,7 @@ Active Model Contract: `mct_30667b9b76908ebb91b7df81d4a5b86d46f98908c352436af623
 - Production workflow: **[Platform #47087243364](https://github.com/huangshirui/LifeSpace/actions/runs/47087243364)** ✅
 - Production Core: Kernel `0.61.0`, schema `92`; Identity contract `0.19.0`, schema `20`.
 - Active Model Contract: `mct_30667b9b76908ebb91b7df81d4a5b86d46f98908c352436af623c6e6fab7fb9e`; verifier reported 19 baseline-manifest models, Task v11, no semantic model republished by the verifier. Additional dynamically published models are not enumerated by this baseline count.
-- Independent releases: [Console #45943138606](https://github.com/huangshirui/LifeSpace/actions/runs/45943138606), `c744608`; [Account #47089939429](https://github.com/huangshirui/LifeSpace/actions/runs/47089939429), `eed0b25`; [private MCP Adapter #46278461236](https://github.com/huangshirui/lifespace-adapters/actions/runs/46278461236), `5639fdd` (last verified here; independently released).
+- Independent releases: [Console #47136037867](https://github.com/huangshirui/LifeSpace/actions/runs/47136037867), `eed0b25`; [Account #47089939429](https://github.com/huangshirui/LifeSpace/actions/runs/47089939429), `eed0b25`; [private MCP Adapter #47135267959](https://github.com/huangshirui/lifespace-adapters/actions/runs/47135267959), `dbd63ad` (independently released; private transport only).
 - Release confidence: exact [Platform Staging #47084433026](https://github.com/huangshirui/LifeSpace/actions/runs/47084433026) and [Account Staging #47086542629](https://github.com/huangshirui/LifeSpace/actions/runs/47086542629), provenance, APAC, migration 92, HTTP/schema, isolation/bindings and Model Admin service authentication passed; Account code-only production passed. Owner confirmed real authorization on Production on 2026-12-03; not independent manual verification of every operation/browser/security variant.
 - Reconciled historical releases: Nov 17–18, 23, 25–27, 29 and Dec 3. Remaining consumer acceptance and unverified historical claims stay tracked in #499, #646, #652, #670 and relevant capability issues.
 
