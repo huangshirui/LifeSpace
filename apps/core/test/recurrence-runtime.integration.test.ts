@@ -7,7 +7,8 @@ import { createGenericResource, deleteGenericResource, getGenericResource, updat
 import { addRecurrenceDays, spaceRecurrenceDate } from "../src/recurrence-rule";
 import { executeWorkflowAction } from "../src/workflow";
 import { executeNativeModelBatch } from "../src/native-model-batch";
-import { expireRecurringTasks, rollRecurrenceWindow } from "../src/recurrence-runtime";
+import { rollRecurrenceWindow } from "../src/recurrence-runtime";
+import { expireTasks } from "../src/task-expiry";
 import { countingDatabase, type DatabaseCost } from "./support/counting-database";
 import { createApp } from "../src/app";
 import { runRecurrenceSmoke } from "../../../infra/scripts/recurrence-staging-smoke.mjs";
@@ -135,6 +136,7 @@ describe("Metadata-driven Recurrence runtime", () => {
     const [first] = await f.tasks(plan.id);
     const tomorrow = addRecurrenceDays(today, 1);
     const future = new Date(Date.parse(tomorrow + "T12:00:00+08:00")).toISOString();
+    await f.db.prepare("UPDATE recurrence_plans SET next_materialize_at='2099-01-01T00:00:00.000Z' WHERE space_id<>? AND next_materialize_at IS NOT NULL").bind(f.spaceId).run();
     await rollRecurrenceWindow(f.bindings, future);
     expect(await f.tasks(plan.id)).toHaveLength(1);
     const completed = await executeWorkflowAction(f.bindings, f.fresh(), f.spaceId, f.taskModel, first.record_id, "complete", 1);
@@ -173,7 +175,8 @@ describe("Metadata-driven Recurrence runtime", () => {
     after = await f.tasks(plan.id);
     expect(after).toHaveLength(3);
     expect(after.find(task => task.dueDate === today)?.expiresOn).toBeNull();
-    expect(after.find(task => task.dueDate === addRecurrenceDays(today, 1))?.status).toBe("cancelled");
+    const originalFuture = initial.find(task => task.dueDate === addRecurrenceDays(today, 1));
+    expect(after.find(task => task.record_id === originalFuture?.record_id)?.status).toBe("cancelled");
     const replacement = after.find(task => task.dueDate === addRecurrenceDays(today, 1) && task.status === "pending");
     expect(replacement?.expiresOn).toBe(addRecurrenceDays(today, 1));
     state = await f.db.prepare("SELECT revision FROM recurrence_plans WHERE plan_record_id=?")
@@ -194,6 +197,9 @@ describe("Metadata-driven Recurrence runtime", () => {
     });
     expect(await f.tasks(plan.id)).toHaveLength(2);
     const recoveryDate = addRecurrenceDays(today, 3);
+    // The scheduler deliberately selects the oldest due Space; isolate this
+    // fixture from prior tests while retaining the global scheduler behavior.
+    await f.db.prepare("UPDATE recurrence_plans SET next_materialize_at='2099-01-01T00:00:00.000Z' WHERE space_id<>? AND next_materialize_at IS NOT NULL").bind(f.spaceId).run();
     await rollRecurrenceWindow(f.bindings, new Date(Date.parse(recoveryDate + "T12:00:00+08:00")).toISOString());
     const tasks = await f.tasks(plan.id);
     expect(tasks.filter(task => task.dueDate <= recoveryDate)).toHaveLength(4);
@@ -209,16 +215,74 @@ describe("Metadata-driven Recurrence runtime", () => {
     expect(task.expiresOn).toBe(today);
     const cutoff = new Date(Date.parse(addRecurrenceDays(today, 1) + "T00:00:00+08:00"));
     await updateGenericResource(f.bindings, f.fresh(), f.spaceId, f.planModel, plan.id, 1, { status: "paused" });
-    expect(await expireRecurringTasks(f.bindings, new Date(+cutoff - 1).toISOString())).toBe(0);
-    expect(await expireRecurringTasks(f.bindings, cutoff.toISOString())).toBe(1);
-    expect(await expireRecurringTasks(f.bindings, cutoff.toISOString())).toBe(0);
+    await f.db.prepare("UPDATE task_expiry_schedule SET expires_at='2099-01-01T00:00:00.000Z' WHERE space_id<>?").bind(f.spaceId).run();
+    expect(await expireTasks(f.bindings, new Date(+cutoff - 1).toISOString())).toBe(0);
+    expect(await expireTasks(f.bindings, cutoff.toISOString())).toBe(1);
+    expect(await expireTasks(f.bindings, cutoff.toISOString())).toBe(0);
     expect((await f.tasks(plan.id))[0]).toMatchObject({ status: "expired", outcome: "expired" });
     const change = await f.db.prepare("SELECT action_key,actor_id FROM resource_changes WHERE record_id=? AND operation='action'").bind(task.record_id).first();
-    expect(change).toMatchObject({ action_key: "expire", actor_id: "svc_lifespace_recurrence" });
+    expect(change).toMatchObject({ action_key: "expire", actor_id: "svc_lifespace_task_expiry" });
     await expect(executeWorkflowAction(f.bindings, f.fresh(), f.spaceId, f.taskModel, task.record_id, "complete", 2)).rejects.toThrow("Expired");
   });
 
-  it("20-plan batch stays bounded and current authority revocation blocks rolling generation", async () => {
+  it("expires ordinary Tasks without recurrence, and reschedules edited or cleared deadlines", async () => {
+    const f = await fixture();
+    const today = spaceRecurrenceDate(new Date().toISOString(), "Asia/Shanghai");
+    const tomorrow = addRecurrenceDays(today, 1);
+    const cutoff = new Date(Date.parse(tomorrow + "T00:00:00+08:00")).toISOString();
+    const plain = await createGenericResource(f.bindings, f.fresh(), f.spaceId, f.taskModel, { name: "Manual expiry", expiresOn: today });
+    const moved = await createGenericResource(f.bindings, f.fresh(), f.spaceId, f.taskModel, { name: "Moved expiry", expiresOn: today });
+    const cleared = await createGenericResource(f.bindings, f.fresh(), f.spaceId, f.taskModel, { name: "Cleared expiry", expiresOn: today });
+    const finished = await createGenericResource(f.bindings, f.fresh(), f.spaceId, f.taskModel, { name: "Completed before expiry", expiresOn: today });
+    const noDeadline = await createGenericResource(f.bindings, f.fresh(), f.spaceId, f.taskModel, { name: "No expiry" });
+    await updateGenericResource(f.bindings, f.fresh(), f.spaceId, f.taskModel, moved.id, 1, { expiresOn: tomorrow });
+    await updateGenericResource(f.bindings, f.fresh(), f.spaceId, f.taskModel, cleared.id, 1, { expiresOn: null });
+    await executeWorkflowAction(f.bindings, f.fresh(), f.spaceId, f.taskModel, finished.id, "complete", 1);
+    await f.db.prepare("UPDATE task_expiry_schedule SET expires_at='2099-01-01T00:00:00.000Z' WHERE space_id<>?").bind(f.spaceId).run();
+    await f.db.prepare("DELETE FROM application_model_access WHERE application_id=?").bind(f.principal.clientId).run();
+    const independent = { ...f.bindings, IDENTITY: { fetch: async () => { throw new Error("Identity must not be consulted"); } } } as unknown as Bindings;
+    expect(await expireTasks(independent, new Date(Date.parse(cutoff)-1).toISOString())).toBe(0);
+    expect(await expireTasks(independent, cutoff)).toBe(1);
+    expect(await expireTasks(independent, cutoff)).toBe(0);
+    expect((await getGenericResource(f.bindings, f.spaceId, f.taskModel, plain.id))?.data.status).toBe("expired");
+    for (const task of [moved, cleared, noDeadline]) expect((await getGenericResource(f.bindings, f.spaceId, f.taskModel, task.id))?.data.status).toBe("pending");
+    expect((await getGenericResource(f.bindings, f.spaceId, f.taskModel, finished.id))?.data.status).toBe("completed");
+    const evidence = await f.db.prepare("SELECT action_key,principal_id,actor_id,generation_source_json FROM resource_changes WHERE record_id=? AND operation='action'").bind(plain.id).first();
+    expect(evidence).toMatchObject({ action_key: "expire", principal_id: "svc_lifespace_task_expiry", actor_id: "svc_lifespace_task_expiry", generation_source_json: null });
+    expect(await f.db.prepare("SELECT COUNT(*) AS n FROM recurrence_occurrences WHERE task_record_id=?").bind(plain.id).first()).toMatchObject({ n: 0 });
+  });
+
+  it("expires generated Tasks after source deletion and revocation, with no Identity dependency", async () => {
+    const f = await fixture(true);
+    const today = spaceRecurrenceDate(new Date().toISOString(), "Asia/Shanghai");
+    const plan = await createGenericResource(f.bindings, f.fresh(), f.spaceId, f.planModel,
+      { title: "Deleted source", firstDue: today, repeat: { mode: "calendar", frequency: "daily", interval: 1 }, expiryDays: 0 });
+    const [task] = await f.tasks(plan.id);
+    await deleteGenericResource(f.bindings, f.fresh(), f.spaceId, f.planModel, plan.id, 1);
+    await f.db.prepare("DELETE FROM application_model_access WHERE application_id=?").bind(f.principal.clientId).run();
+    await f.db.prepare("UPDATE space_memberships SET deleted_at=? WHERE space_id=?").bind(new Date().toISOString(), f.spaceId).run();
+    await f.db.prepare("UPDATE task_expiry_schedule SET expires_at='2099-01-01T00:00:00.000Z' WHERE space_id<>?").bind(f.spaceId).run();
+    const independent = { ...f.bindings, IDENTITY: { fetch: async () => { throw new Error("Identity must not be consulted"); } } } as unknown as Bindings;
+    const cutoff = new Date(Date.parse(addRecurrenceDays(today, 1) + "T00:00:00+08:00")).toISOString();
+    expect(await expireTasks(independent, cutoff)).toBe(1);
+    expect((await getGenericResource(f.bindings, f.spaceId, f.taskModel, task.record_id))?.data.status).toBe("expired");
+    expect((await f.tasks(plan.id))[0]?.outcome).toBe("expired");
+  });
+
+  it("does not depend on a recurrence instance when a generated Task expires", async () => {
+    const f = await fixture(true);
+    const today = spaceRecurrenceDate(new Date().toISOString(), "Asia/Shanghai");
+    const plan = await createGenericResource(f.bindings, f.fresh(), f.spaceId, f.planModel,
+      { title: "Missing occurrence", firstDue: today, repeat: { mode: "calendar", frequency: "daily", interval: 1 }, expiryDays: 0 });
+    const [task] = await f.tasks(plan.id);
+    await f.db.prepare("DELETE FROM recurrence_occurrences WHERE id=?").bind(task.occurrenceId).run();
+    await f.db.prepare("UPDATE task_expiry_schedule SET expires_at='2099-01-01T00:00:00.000Z' WHERE space_id<>?").bind(f.spaceId).run();
+    const cutoff = new Date(Date.parse(addRecurrenceDays(today, 1) + "T00:00:00+08:00")).toISOString();
+    expect(await expireTasks(f.bindings, cutoff)).toBe(1);
+    expect((await getGenericResource(f.bindings, f.spaceId, f.taskModel, task.record_id))?.data.status).toBe("expired");
+  });
+
+    it("20-plan batch stays bounded and current authority revocation blocks rolling generation", async () => {
     const f = await fixture(); const cost: DatabaseCost = { roundTrips: 0, rowsRead: 0, sql: [] };
     const bindings = { ...f.bindings, DB: countingDatabase(f.db, cost) };
     const result = await executeNativeModelBatch(bindings, f.fresh(), f.spaceId, { operations: Array.from({ length: 20 }, (_, i) => ({ operation: "create", modelKey: f.modelKey, data: { title: `Plan ${i}`, firstDue: "2026-11-01", repeat: completion, who: f.personId } })) });
