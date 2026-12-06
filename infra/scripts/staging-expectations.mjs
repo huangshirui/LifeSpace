@@ -48,9 +48,9 @@ function latestMigrationVersion(service) {
 // only a release floor for the environment-local Registry version. Schema 75
 // published new referenceLabel definitions for four baseline models; the hashes
 // below must track the published release, not their superseded predecessors.
-// Schema 94 publishes Task v12 with independent expiry; retain its exact hash.
+// Schema 95 publishes Task v13 with cancel-only lifecycle semantics.
 export const PROVING_MODELS = Object.freeze([
-  Object.freeze({ key: "task", minimumVersion: 12, hash: "75677c58e09aa9c2015c02f898e58855a203e3325c5a097931e73947a310d001" }),
+  Object.freeze({ key: "task", minimumVersion: 13, hash: "1dd6afd4fb8a735fea71c2f9632c8f32cbe7e58cd3599512f1e1d29ed49c9fe9" }),
   Object.freeze({ key: "wish", minimumVersion: 9, hash: "70a20b920faa7bc077e02fc2328f98293d9972c8eceed83cf2516645268a60a6" }),
   Object.freeze({ key: "day_record", minimumVersion: 7, hash: "323660d43816e55b9789fe4dd7a071ea138f6fdd5354401b0d7317ffba0e4a5e" }),
   Object.freeze({ key: "event", minimumVersion: 8, hash: "dbf441f1f8203ebec0e16b2d6569b7606764b924540efd7bad30fb1258a7b270" }),

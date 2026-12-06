@@ -66,7 +66,7 @@ function knownDatabaseApiError(error: unknown): ApiError | null {
       403,
     );
   }
-  if (message.includes("RECURRENCE_CURRENT_TASK_DELETE_FORBIDDEN")) return new ApiError("RECURRENCE_CURRENT_TASK_DELETE_FORBIDDEN", "Use skip-occurrence or remove the Plan recurrence before deleting the current Task; cancel stops without deletion", 409);
+  if (message.includes("RECURRENCE_CURRENT_TASK_DELETE_FORBIDDEN")) return new ApiError("RECURRENCE_CURRENT_TASK_DELETE_FORBIDDEN", "Complete or cancel to advance an active Plan; if the occurrence remains current, remove the Plan recurrence before deletion", 409);
   if (message.includes("RECURRENCE_VERSION_CONFLICT")) return new ApiError("VERSION_CONFLICT", "Recurring plan changed before commit", 409);
   if (message.includes("RECURRENCE_AUTHORITY_UNAVAILABLE")) return new ApiError("RECURRENCE_AUTHORITY_UNAVAILABLE", "Current recurring intent authority is unavailable", 403);
   if (message.includes("PERSON_VERSION_CONFLICT")) {

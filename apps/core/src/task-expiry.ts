@@ -56,7 +56,7 @@ export async function taskExpiryMutationStatements(
   const before = previous?.data.expiresOn ?? null;
   const after = data.expiresOn ?? null;
   const pending = data.status === "pending" ? 1 : 0;
-  if (before !== null && actionKey && ["complete", "cancel", "reopen", "skip-occurrence"].includes(actionKey)) {
+  if (before !== null && actionKey && ["complete", "cancel", "reopen"].includes(actionKey)) {
     const row = await env.DB.prepare("SELECT expires_at FROM task_expiry_schedule WHERE record_id=? AND space_id=?").bind(recordId, spaceId).first<{ expires_at: string }>();
     if (!row) throw new ApiError("TASK_EXPIRY_STATE_UNAVAILABLE", "Task expiry schedule is unavailable", 409);
     if (row.expires_at <= timestamp) throw new ApiError("TASK_EXPIRED", "Expired tasks are no longer actionable", 409);

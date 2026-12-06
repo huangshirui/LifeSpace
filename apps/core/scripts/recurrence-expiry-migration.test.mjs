@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 
-test("schema 93/94 retains existing records and immutable occurrence and Change history", () => {
+test("schema 93/94/95 retains existing records and immutable occurrence and Change history", () => {
   const db = new DatabaseSync(":memory:");
   const dir = new URL("../migrations/", import.meta.url);
   const migration = name => readFileSync(new URL(name, dir), "utf8");
@@ -28,7 +28,7 @@ test("schema 93/94 retains existing records and immutable occurrence and Change 
     `);
     const read = table => db.prepare("SELECT * FROM " + table + " ORDER BY rowid").all();
     const retained = Object.fromEntries(["resource_records","mdl_task","recurrence_occurrences","recurrence_plans","resource_changes"].map(table=>[table,read(table)]));
-    for (const name of ["0093_resource_change_generation_source.sql","0094_recurrence_expiry.sql"]) db.exec(migration(name));
+    for (const name of ["0093_resource_change_generation_source.sql","0094_recurrence_expiry.sql","0095_task_cancel_recurrence.sql"]) db.exec(migration(name));
     const added = new Set(["expiresOn","expires_at","expiry_next_attempt_at","generation_source_json"]);
     for (const [table, before] of Object.entries(retained))
       assert.deepEqual(read(table).map(row => Object.fromEntries(Object.entries(row).filter(([key])=>!added.has(key)))), before.map(row => ({...row})));

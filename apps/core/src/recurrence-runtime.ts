@@ -178,7 +178,7 @@ export async function prepareRecurrenceMutations(env: Bindings, principal: Princ
     const state = states.get(entry.recordId!);
     if (!state || state.config_json !== config(entry.model, data)) return true;
     const current = state.current_occurrence_id ? occurrences.get(state.current_occurrence_id) : undefined;
-    return !state.stopped && (!current || current.outcome !== "active" && current.outcome !== "cancelled") && (!current || resources.get(current.task_record_id)?.data.status !== "pending");
+    return !state.stopped && (!current || current.outcome !== "active" && current.outcome !== "expired") && (!current || resources.get(current.task_record_id)?.data.status !== "pending");
   }).length;
   preparedRequests.set(principal, { reservedCompletionSlots, generatedChangeSets: new Map(), errors, enrolmentByRecord, remaining: 20, validatedRefs, states, occurrences, resources, models, timezone, task, decisions, enrolment: enrolment.flatMap(value => value.ok ? [value.decision] : []) });
 }
@@ -286,7 +286,7 @@ async function materialize(env: Bindings, prepared: Prepared, state: State, plan
   }
   const current = state.current_occurrence_id ? prepared.occurrences.get(state.current_occurrence_id) : undefined;
   if (current && prepared.resources.get(current.task_record_id)?.data.status === "pending") return [];
-  if (current?.outcome === "active" || current?.outcome === "cancelled" || current?.outcome === "expired") return [];
+  if (current?.outcome === "active" || current?.outcome === "expired") return [];
   let due = state.anchor_date ? addRecurrenceInterval(state.anchor_date, rule.interval) : String(plan.data[b.firstDueDateField]);
   if (resume && due < today) due = today;
   if (endDate && due > endDate) return [];
@@ -327,7 +327,7 @@ export async function recurrenceMutationStatements(env: Bindings, principal: Pri
   if (isRecurrenceExecutor(principal) && actionKey === "recurrence-rule-replaced") return guard(env, recordId, mutationToken);
   const binding = model.definition.capabilities?.recurrence;
   if (binding && data[binding.ruleField] == null && previous?.data[binding.ruleField] == null) return [];
-  if (!model.definition.capabilities?.recurrence && (!data.recurrenceOccurrenceId || !previous || !["complete", "cancel", "skip-occurrence", "reopen"].includes(actionKey ?? ""))) return [];
+  if (!model.definition.capabilities?.recurrence && (!data.recurrenceOccurrenceId || !previous || !["complete", "cancel", "reopen"].includes(actionKey ?? ""))) return [];
   let prepared = preparedRequests.get(principal);
   if (!prepared) { await prepareRecurrenceMutations(env, principal, spaceId, [{ model, recordId, data, previous, attribution, actionKey }]); prepared = preparedRequests.get(principal)!; }
   if (prepared.errors.has(recordId)) throw prepared.errors.get(recordId)!;
@@ -373,13 +373,11 @@ export async function recurrenceMutationStatements(env: Bindings, principal: Pri
     prepared.states.set(recordId, state);
     return statements;
   }
-  if (!previous || !["complete", "cancel", "skip-occurrence", "reopen"].includes(actionKey ?? "")) return [];
-  if (actionKey === "skip-occurrence" && previous.data.status === "completed") throw new ApiError("ACTION_NOT_AVAILABLE", "A completed occurrence cannot be skipped", 409);
+  if (!previous || !["complete", "cancel", "reopen"].includes(actionKey ?? "")) return [];
   prepared.resources.set(recordId, { ...previous, data, version: previous.version + 1, updatedAt: timestamp });
   const occurrence = prepared.occurrences.get(String(data.recurrenceOccurrenceId));
   const old = occurrence ? prepared.states.get(occurrence.plan_record_id) : undefined;
   if (!occurrence || !old) return statements;
-  if (actionKey === "skip-occurrence" && old.current_occurrence_id !== occurrence.id) throw new ApiError("ACTION_NOT_AVAILABLE", "Only the current completion-based occurrence can be skipped", 409);
   // Reopened historical Tasks never regain the current cursor.
   const state = { ...old, version: old.version + 1 };
   const plan = prepared.resources.get(state.plan_record_id);
@@ -395,14 +393,15 @@ export async function recurrenceMutationStatements(env: Bindings, principal: Pri
     }
     return statements;
   }
-  const outcome = actionKey === "complete" ? "completed" : actionKey === "skip-occurrence" ? "skipped" : "cancelled";
+  const outcome = actionKey === "complete" ? "completed" : "cancelled";
   const anchor = actionKey === "complete" ? spaceRecurrenceDate(String(data.completedAt), prepared.timezone) : spaceRecurrenceDate(timestamp, prepared.timezone);
   statements.push(env.DB.prepare("UPDATE recurrence_occurrences SET outcome=?,anchor_date=? WHERE id=?").bind(outcome, anchor, occurrence.id));
-  if (outcome !== "cancelled" && old.current_occurrence_id === occurrence.id) {
+  if (old.current_occurrence_id === occurrence.id) {
+    // A cancellation closes this occurrence, not its Plan. The current
+    // occurrence anchors the next one; historical actions never advance it.
     state.anchor_date = anchor; state.stopped = 0; prepared.occurrences.set(occurrence.id, { ...occurrence, outcome, anchor_date: anchor });
     if (plan) statements.push(...await materialize(env, prepared, state, plan, timestamp, false));
-  } else if (old.current_occurrence_id === occurrence.id) { state.stopped = 1; state.next_materialize_date = null; }
-  else if (plan) {
+  } else if (plan) {
     const binding = prepared.models.get(plan.modelKey)?.definition.capabilities?.recurrence;
     const rule = binding ? plan.data[binding.ruleField] as RecurrenceRule | null : null;
     if (binding && rule?.mode === "calendar" && plan.data[binding.statusField] === "active" &&
