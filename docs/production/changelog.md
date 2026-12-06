@@ -2,6 +2,25 @@
 
 本文件只记录**已经成功发布到 production** 的变化。开发中、staging、PR 或 main 上的变化不得提前写成 production changelog。
 
+## 2026-12-07 (UTC+8) — Recurrence policy, Task expiry/cancel and MCP catalog budget
+
+- Release date: **2026-12-07 (UTC+8)**
+- Deployed release SHA: `3afaaf8a3ab951a6ca2ac6c159fe0647656263a0`
+- Production workflow: **[Platform #47673813976](https://github.com/huangshirui/LifeSpace/actions/runs/47673813976)** ✅ (attempt 2)
+- Production Core: Kernel `0.62.0`, schema `95`; Identity contract `0.19.0`, schema `20`.
+- Active Model Contract: `mct_c96c742843d47e6ce32a84ad4cf2a3ba081ab6260ec01fdcd7b501f20a3ff1f8` after independent TaskPlan v2 publication. Live Registry/contract readback confirms 25 published Native models (19 baseline + 6 independently registered models); Task v13 and TaskPlan v2 schema hashes match the accepted Staging definitions (TaskPlan v3 there).
+- Independent releases: [Console #47136037867](https://github.com/huangshirui/LifeSpace/actions/runs/47136037867), `eed0b25`; [Account #47089939429](https://github.com/huangshirui/LifeSpace/actions/runs/47089939429), `eed0b25`; [private MCP Adapter #47677146581](https://github.com/huangshirui/lifespace-adapters/actions/runs/47677146581), `db85365`; [HomeMew Web #47677838999](https://github.com/huangshirui/HomeMew/actions/runs/47677838999); [ALOHA Health #47677868069](https://github.com/huangshirui/aloha/actions/runs/47677868069). Independent releases do not establish business E2E.
+- Release confidence: exact [Staging #47665420629](https://github.com/huangshirui/LifeSpace/actions/runs/47665420629) and [Main Check #47665026801](https://github.com/huangshirui/LifeSpace/actions/runs/47665026801) passed; provenance, APAC, D1 recovery, migrations, HTTP/schema, isolation/bindings and Model Admin service authentication passed on Production attempt 2. Identity Smart Placement transient failure recovered (#662). Live Model Contract readback after TaskPlan publication and independent Adapter/application deployment verified. Production business-operation acceptance remains separate.
+- Historical release and remaining consumer/security acceptance tracked in #499, #646, #652, #662, #670, #697 and #702.
+
+- ✅ Production: #697/#698/#702/#703, migrations 93–95; optional immutable generationSource on generated Create Change (source model/record/version, occurrence and schedule revision, disclosed only with current source read/policy). Historical Changes are not backfilled.
+- ✅ Production: independent Task expiresOn inclusive local date (nullable), indexed next-midnight expiry and platform-only governed transition to expired, independent of source/occurrence or enrollment authority. Expired tasks are not actionable; normal authorized Task edits may set/clear the deadline. Healthy scheduler lag may be up to 15 minutes; backlog can increase lag.
+- ✅ Production: model-declared Recurrence target task and optional lead/expiry/accumulation role bindings. All source models default to 0 lead, null expiry, no accumulation. Calendar phase remains anchored; at most one future occurrence; no backfill before enrollment; bounded recovery. Completion-based generation uses actual completion or cancellation local date, never accumulates or sets recurrence-derived expiry. Cancellation ends only that Task, with successor for an active plan; pause/retire the plan first to prevent subsequent generation. skip-occurrence removed from current Task v13 public Actions. Historical records and previous definitions/Changes retained; no historical business-state rewrite. TaskPlan v2 independently published after platform rollout.
+- ✅ Production: private MCP Adapter #84 separates full unfiltered authorized catalog response limit (2 MiB) from filtered/ordinary results (128 KiB); bounded UTF-8 streaming, existing operation count and authorization checks preserved. No new Core grant or schema. Exact Staging real OAuth Direct discovery, plan creation, cancellation successor, pause/no successor, retire and cleanup passed; Production Adapter deployment succeeded, real Production OAuth/Delegation acceptance remains independent.
+- **Downstream evidence:** HomeMew Web and ALOHA Health independent Production deployment workflows succeeded. UI interactions, Mini Program and n8n saved workflows, single-environment Assistant Lite rollout, and Production business E2E are not established by these release records.
+
+---
+
 ## 2026-12-03 (UTC+8) — Independent Console and private MCP Adapter rollout
 
 - **Console:** [#47136037867](https://github.com/huangshirui/LifeSpace/actions/runs/47136037867) at `eed0b252dd55a390e104f19bd8f956c7b8cc4d98`; independent production job passed provenance, Access, existing Worker credentials, isolated deployment and protected hostname checks. No platform schema or authority change from this rollout; no new browser business acceptance inferred.
