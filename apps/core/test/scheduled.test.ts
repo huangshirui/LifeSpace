@@ -9,7 +9,7 @@ function fixture(rollingError?: Error, outboxError?: Error, externalError?: Erro
   const prepare = vi.fn((sql: string) => {
     queries.push(sql);
     const rolling = sql.includes("FROM recurrence_plans");
-    const expiry = sql.includes("FROM recurrence_occurrences o");
+    const expiry = sql.includes("FROM task_expiry_schedule e");
     const external = sql.includes("FROM external_models");
     const cleanup = sql.includes("FROM file_upload_sessions") || sql.includes("FROM files WHERE status='deleting'");
     const error = external ? externalError : rolling ? rollingError : cleanup ? cleanupError : expiry ? undefined : outboxError;
@@ -67,7 +67,8 @@ describe("Scheduled job failure isolation", () => {
     const rolling = indexOfQuery(f.queries, "FROM recurrence_plans");
     const cleanup = indexOfQuery(f.queries, "FROM file_upload_sessions");
     const outbox = indexOfQuery(f.queries, "dispatched_at IS NULL");
-    expect(rolling).toBeGreaterThanOrEqual(0);
+    expect(rolling).toBeGreaterThan(indexOfQuery(f.queries, "FROM task_expiry_schedule e"));
+    expect(indexOfQuery(f.queries, "FROM task_expiry_schedule e")).toBeGreaterThan(outbox);
     expect(cleanup).toBeGreaterThan(rolling);
     expect(outbox).toBe(0);
     expect(f.queries.filter((query) => query.includes("FROM file_upload_sessions"))).toHaveLength(1);
@@ -95,13 +96,13 @@ describe("Scheduled job failure isolation", () => {
 });
 
 describe("Environment-owned schedule policy (#593)", () => {
-  const jobs: ScheduledJob[] = ["eventing", "external-models", "recurrence", "file-cleanup"];
+  const jobs: ScheduledJob[] = ["eventing", "external-models", "task-expiry", "recurrence", "file-cleanup"];
   const start = Date.parse("2026-11-16T00:00:00.000Z");
   for (const target of ["staging", "production"] as const) {
     it(`uses independent reviewed ${target} cadence over 24 hours`, () => {
       const counts = jobs.map(job => Array.from({ length: 1440 }, (_, i) =>
         scheduledJobDue(job, target, start + i * 60_000)).filter(Boolean).length);
-      expect(counts).toEqual([1440, 48, 96, 24]);
+      expect(counts).toEqual([1440, 48, 96, 96, 24]);
     });
     it(`does not touch D1 for off-cadence ${target} jobs, and runs due jobs despite delayed invocation`, async () => {
       const at = (minute: number) => ({ scheduledTime: start + minute * 60_000 }) as ScheduledController;
