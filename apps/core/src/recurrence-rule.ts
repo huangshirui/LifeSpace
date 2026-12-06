@@ -133,6 +133,15 @@ export function calendarOccurrences(rule: Extract<RecurrenceRule, { mode: "calen
   return { dates, nextDate: null };
 }
 
+/** Resolve the next eligible calendar date without polling every intervening day. */
+export function nextCalendarOccurrenceDate(
+  rule: Extract<RecurrenceRule, { mode: "calendar" }>,
+  first: string,
+  from: string,
+): string | null {
+  return calendarOccurrences(rule, first, from, "9999-12-31", 1).dates[0] ?? null;
+}
+
 export function recurrenceRuleSchema(): Record<string, unknown> {
   const positive = { type: "integer", minimum: 1, maximum: 10000 };
   const variant = (properties: Record<string, unknown>) => ({ type: "object", additionalProperties: false, properties, required: Object.keys(properties) });
