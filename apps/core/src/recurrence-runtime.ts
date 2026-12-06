@@ -27,7 +27,34 @@ const stateRoot = (state: State): Principal => ({ type: state.principal_type, id
 const rootKey = (principal: Principal, spaceId: string, modelKey: string) => JSON.stringify([principal.type, principal.id, principal.clientId, spaceId, modelKey]);
 function config(model: PublishedModel, data: Record<string, unknown>): string {
   const b = model.definition.capabilities!.recurrence!;
-  return JSON.stringify([data[b.ruleField] ?? null, data[b.firstDueDateField] ?? null]);
+  const base = [data[b.ruleField] ?? null, data[b.firstDueDateField] ?? null];
+  // Preserve the exact legacy fingerprint for already-enrolled definitions.
+  // New policy bindings add their values and mapping roles so changing lead,
+  // expiry, accumulation or Task projection creates a new schedule revision.
+  const explicit = Boolean(b.targetModel || b.generateAheadDaysField || b.expireAfterDaysField || b.allowAccumulationField);
+  if (!explicit) return JSON.stringify(base);
+  return JSON.stringify([...base, {
+    endDate: b.endDateField ? data[b.endDateField] ?? null : null,
+    generateAheadDays: b.generateAheadDaysField ? data[b.generateAheadDaysField] ?? null : null,
+    expireAfterDays: b.expireAfterDaysField ? data[b.expireAfterDaysField] ?? null : null,
+    allowAccumulation: b.allowAccumulationField ? data[b.allowAccumulationField] ?? null : null,
+    bindings: {
+      ruleField: b.ruleField,
+      firstDueDateField: b.firstDueDateField,
+      statusField: b.statusField,
+      endDateField: b.endDateField ?? null,
+      targetModel: b.targetModel ?? null,
+      generateAheadDaysField: b.generateAheadDaysField ?? null,
+      expireAfterDaysField: b.expireAfterDaysField ?? null,
+      allowAccumulationField: b.allowAccumulationField ?? null,
+      task: {
+        nameField: b.task.nameField,
+        descriptionField: b.task.descriptionField ?? null,
+        subjectField: b.task.subjectField ?? null,
+        assigneePersonField: b.task.assigneePersonField ?? null,
+      },
+    },
+  }]);
 }
 const internalExecutors = new WeakSet<Principal>();
 export function isRecurrenceExecutor(principal: Principal): boolean { return internalExecutors.has(principal); }
