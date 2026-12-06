@@ -23,8 +23,9 @@
 | Service Auth | OAuth `client_credentials` | ✅ | 面向第三方/策略控制服务 |
 | OAuth | Authorization code / PKCE, refresh / revoke, Resource-bound execution | ✅ | Identity 0.19.0 已部署；真实 Production CIMD 授权、撤销及重连通过；未重放旧 Token |
 | OAuth | Console-managed CIMD / DCR admission | ✅ | 当前 Identity 准入策略、网络和 limiter 约束；CIMD 显式 freshness 上限五分钟；ChatGPT 冷缓存上游 403 仍待解决 #580 |
-| MCP | Current Server configuration / enabled state | ✅ | Core schema 92；配置不产生底层 Authority |
-| MCP | Core generic Operation Projection / private protocol Adapter | ✅ | Core eed0b25；private Adapter dbd63ad，独立发布 #47135267959；不能以私有部署推断公共 MCP E2E |
+| MCP | Current Server configuration / enabled state | ✅ | Core schema 95；配置不产生底层 Authority |
+| MCP | Core generic Operation Projection / private protocol Adapter | ✅ | Core 3afaaf8；private Adapter db85365，独立发布 #47677146581；不能以私有部署推断公共 MCP E2E |
+| MCP | Bounded full operation catalog transport | ✅ | Adapter #84; full unfiltered catalog 2 MiB, filtered/business 128 KiB; current authority preserved; Production E2E separate |
 | MCP | Optional Content operation projection | ✅ | Adapter #82 / private rollout #47135267959；六个可选 Core Content 操作、精确委托转发；公共 MCP/Server 配置与真实业务验收独立 |
 | MCP | OAuth Native model Batch create/update/delete | ✅ | #665; 1–20 homogeneous Native items; existing atomic Batch / non-atomic Bulk; exact base authority; direct Staging 20/20 create/update/delete and cleanup verified |
 | MCP | Represented User Batch live acceptance | ❓ | Repeatable matching base Delegation required for multiple items; Owner confirmed Production acceptance 2026-11-30; independent once-only/revocation/selector evidence tracked in #499 |
@@ -97,9 +98,14 @@
 | Performance | Core D1 read/cadence/index optimizations | ✅ | #591/#594/#589/#599/#600/#601；保留当前权限、查询及调度语义；实际日用量继续观察 |
 | Performance | Core Singapore Placement and layered APAC acceptance | ✅ | #44244215052；Core 两环境目标区域一致、Identity Smart；绝对门槛不变，324/324 权限阶段证据，非上海实测 |
 | Runtime | Opt-in Native Content entries and File projection | ✅ | #672/#677/#681; schema92 canonical JSON, text/link/file, parent authority, independent Change; compatibility columns removed |
-| Runtime | Indexed complete entity_ref filter | ✅ | #674; Task v11 subject filterable, complete identity contains; no partial model-kind filter |
+| Runtime | Indexed complete entity_ref filter | ✅ | #674; Task v13 subject filterable, complete identity contains; no partial model-kind filter |
 | OAuth | Action operation identifiers and trusted delegation preview | ✅ | #687; platform and Account exact eed0b25 deployment; Owner confirmed actual authorization; full operation/security E2E remains independent |
 | Runtime | Content JSON-only physical cleanup (schema 92) | ✅ | #683; verified production #47087243364, compatibility columns removed |
+| Runtime | Recurrence policy bindings / next Task | ✅ | #697/#702, Schema 94–95; calendar or completion/cancellation, source-defined policy, at most one future occurrence; legacy defaults 0/null/false |
+| Runtime | Independent Task expiry | ✅ | Task v13, expiresOn and platform-only expired transition; no dependency on Plan or Identity; scheduler lag possible |
+| Runtime | Task cancellation and plan lifecycle | ✅ | cancel only current Task; active completion-based successor; pause/retire source to stop generation |
+| Runtime | Task skip-occurrence Action | 🗑️ | #702, Task v13; no historical rewrite |
+| Change | Generation provenance | ✅ | Schema 93; optional immutable generationSource, current source read/policy gate; no backfill |
 | Runtime | Governed runtime Content Type registration and retrieval | 🧭 | #681/#679/#680; shipped declarative catalog does not imply runtime registration or search |
 
 ## Client-side field encryption / 客户端字段加密
@@ -116,12 +122,12 @@
 
 ## Current ordinary models
 
-本次生产 verifier 验证 **19 个** baseline manifest 普通模型；动态注册模型不由该数量枚举：
+本次生产 verifier 验证 19 个 baseline manifest 普通模型；独立发布 TaskPlan 后实际 Registry / active Model Contract 共 **25 个**模型：
 
 | Model | Version | Status | Typical use |
 |---|---:|---:|---|
 | Event | 8 | ✅ | 日程 / Location / canonical summary reference label |
-| Task | 11 | ✅ | 待办 / canonical name reference label |
+| Task | 13 | ✅ | 待办 / expiresOn / expired / complete, cancel, reopen |
 | Day Record | 7 | ✅ | 日子记录 / canonical name reference label |
 | Wish | 10 | ✅ | 愿望 / canonical title reference label |
 | Person Group | 2 | ✅ | 人物分组 / 球队也可作为消费者领域使用场景 |
@@ -132,33 +138,39 @@
 | Habit | 3 | ✅ | 归属人、打卡及 Action 生命周期 |
 | Football Match | 1 | ✅ | `football_match`，比赛领域模型；具体 UI 独立发布 |
 | Football Performance | 1 | ✅ | `football_performance`，比赛表现领域模型；统计与 UI 由消费者实现 |
-| Health Assessment | 1 | ✅ | `health_assessment` |
+| Health Assessment | 2 | ✅ | `health_assessment` |
 | Health Concern | 1 | ✅ | `health_concern` |
 | Health Document | 1 | ✅ | `health_document` |
-| Health Event | 1 | ✅ | `health_event` |
+| Health Event | 2 | ✅ | `health_event` |
 | Health Metric | 1 | ✅ | `health_metric` |
 | Health Observation | 1 | ✅ | `health_observation` |
-| Health Regimen | 1 | ✅ | `health_regimen` |
+| Health Regimen | 2 | ✅ | `health_regimen` |
+| Task Plan | 2 | ✅ | `task_plan`；独立发布，三项周期策略字段 |
+| Managed Thing | 1 | ✅ | `managed_thing` |
+| Thing Type | 1 | ✅ | `thing_type` |
+| Device Profile | 1 | ✅ | `device_profile` |
+| Credential Profile | 1 | ✅ | `credential_profile` |
+| Online Account Profile | 1 | ✅ | `online_account_profile` |
 
-Active Model Contract: `mct_30667b9b76908ebb91b7df81d4a5b86d46f98908c352436af623c6e6fab7fb9e`
+Active Model Contract: `mct_c96c742843d47e6ce32a84ad4cf2a3ba081ab6260ec01fdcd7b501f20a3ff1f8`
 
 > Space Person Directory 是 Kernel first-class resource，因此不会作为 ordinary model 出现在本表。
 
 ## Release binding
 
-- Release date: **2026-12-03 (UTC+8)**
-- Exact production SHA: `eed0b252dd55a390e104f19bd8f956c7b8cc4d98`
-- Production workflow: **[Platform #47087243364](https://github.com/huangshirui/LifeSpace/actions/runs/47087243364)** ✅
-- Production Core: Kernel `0.61.0`, schema `92`; Identity contract `0.19.0`, schema `20`.
-- Active Model Contract: `mct_30667b9b76908ebb91b7df81d4a5b86d46f98908c352436af623c6e6fab7fb9e`; verifier reported 19 baseline-manifest models, Task v11, no semantic model republished by the verifier. Additional dynamically published models are not enumerated by this baseline count.
-- Independent releases: [Console #47136037867](https://github.com/huangshirui/LifeSpace/actions/runs/47136037867), `eed0b25`; [Account #47089939429](https://github.com/huangshirui/LifeSpace/actions/runs/47089939429), `eed0b25`; [private MCP Adapter #47135267959](https://github.com/huangshirui/lifespace-adapters/actions/runs/47135267959), `dbd63ad` (independently released; private transport only).
-- Release confidence: exact [Platform Staging #47084433026](https://github.com/huangshirui/LifeSpace/actions/runs/47084433026) and [Account Staging #47086542629](https://github.com/huangshirui/LifeSpace/actions/runs/47086542629), provenance, APAC, migration 92, HTTP/schema, isolation/bindings and Model Admin service authentication passed; Account code-only production passed. Owner confirmed real authorization on Production on 2026-12-03; not independent manual verification of every operation/browser/security variant.
-- Reconciled historical releases: Nov 17–18, 23, 25–27, 29 and Dec 3. Remaining consumer acceptance and unverified historical claims stay tracked in #499, #646, #652, #670 and relevant capability issues.
+- Release date: **2026-12-07 (UTC+8)**
+- Deployed release SHA: `3afaaf8a3ab951a6ca2ac6c159fe0647656263a0`
+- Production workflow: **[Platform #47673813976](https://github.com/huangshirui/LifeSpace/actions/runs/47673813976)** ✅ (attempt 2)
+- Production Core: Kernel `0.62.0`, schema `95`; Identity contract `0.19.0`, schema `20`.
+- Active Model Contract: `mct_c96c742843d47e6ce32a84ad4cf2a3ba081ab6260ec01fdcd7b501f20a3ff1f8` after independent TaskPlan v2 publication. Live Registry/contract readback confirms 25 published Native models (19 baseline + 6 independently registered models); Task v13 and TaskPlan v2 schema hashes match the accepted Staging definitions (TaskPlan v3 there).
+- Independent releases: [Console #47136037867](https://github.com/huangshirui/LifeSpace/actions/runs/47136037867), `eed0b25`; [Account #47089939429](https://github.com/huangshirui/LifeSpace/actions/runs/47089939429), `eed0b25`; [private MCP Adapter #47677146581](https://github.com/huangshirui/lifespace-adapters/actions/runs/47677146581), `db85365`; [HomeMew Web #47677838999](https://github.com/huangshirui/HomeMew/actions/runs/47677838999); [ALOHA Health #47677868069](https://github.com/huangshirui/aloha/actions/runs/47677868069). Independent releases do not establish business E2E.
+- Release confidence: exact [Staging #47665420629](https://github.com/huangshirui/LifeSpace/actions/runs/47665420629) and [Main Check #47665026801](https://github.com/huangshirui/LifeSpace/actions/runs/47665026801) passed; provenance, APAC, D1 recovery, migrations, HTTP/schema, isolation/bindings and Model Admin service authentication passed on Production attempt 2. Identity Smart Placement transient failure recovered (#662). Live Model Contract readback after TaskPlan publication and independent Adapter/application deployment verified. Production business-operation acceptance remains separate.
+- Historical release and remaining consumer/security acceptance tracked in #499, #646, #652, #662, #670, #697 and #702.
 
 Feature Matrix 状态必须由成功的 production workflow 明确推进，不以 main / staging / downstream consumer 状态代替 production 事实。
 
-## Development-only addition / 尚未部署
+## Acceptance limits / 验收边界
 
-Recurrence Plan-to-Task (#338): production 行为必须依当前 Kernel 契约及已发布模型 Capability 独立验证；本次不依据历史 development-only 说明推断所有计划生成模式都完成真实生产业务验收。
+Recurrence Plan-to-Task (#338/#697/#702): platform and TaskPlan are deployed; Staging Core and real MCP Direct tested recurrence creation/cancellation/pause, no claim of every Production business scenario or downstream workflow passing.
 
 Football Match / Football Performance：✅ 已在当前生产 Model Contract（v1）；HomeMew UI、足球图表和消费者端到端发布不属于本次平台生产工作流的验收范围。
