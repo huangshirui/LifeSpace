@@ -59,8 +59,9 @@ export function selectCalendarGeneration(input: CalendarGenerationInput): Calend
   // A bounded catch-up may still have due work; retry promptly without creating
   // another future occurrence. Otherwise wait for the occupied future slot or
   // the next daily scheduling boundary.
-  const remainingDue = result.nextDate != null && result.nextDate <= today && dates.length === limit && policy.allowAccumulation;
-  return { dates, cursorDate, nextMaterializeDate: remainingDue ? today : future ?? tomorrow };
+  const remainingEligible = result.nextDate != null && dates.length === limit && policy.allowAccumulation
+    && (result.nextDate <= today || future === null);
+  return { dates, cursorDate, nextMaterializeDate: remainingEligible ? today : future ?? tomorrow };
 }
 
 /** Inclusive final execution day. The caller schedules expiry at next local midnight. */
