@@ -103,16 +103,22 @@ export async function expireTasks(env: Bindings, timestamp = new Date().toISOStr
   executors.add(principal);
   const tasks = await getTypedResourcesByIds(env, spaceId, model, rows.results.map(row => row.record_id));
   const statements: D1PreparedStatement[] = [];
-  const offsets: number[] = [];
+  const changeIds: string[] = [];
   for (const task of tasks) {
     if (task.data.status !== "pending" || typeof task.data.expiresOn !== "string") continue;
     const next = prepareUpdateGenericMutation(model, { status: "expired" }, task, "action");
     const mutation = await planUpdateGenericMutation(env, principal, spaceId, model, task, task.version, next,
       "action", undefined, "expire", {}, timestamp);
-    offsets.push(statements.length);
+    changeIds.push(mutation.changeId);
     statements.push(...mutation.statements);
   }
   if (!statements.length) return 0;
+  // Count exact committed Changes, not D1's affected-row metadata (which
+  // may also account for triggers). A stale or ineligible Task creates no
+  // Change because the generic mutation token guards every side effect.
+  statements.push(env.DB.prepare(`SELECT COUNT(*) AS committed FROM resource_changes
+    WHERE space_id=? AND model_key='task' AND operation='action' AND action_key='expire'
+      AND id IN (SELECT value FROM json_each(?))`).bind(spaceId, JSON.stringify(changeIds)));
   const result = await env.DB.batch(statements);
-  return offsets.filter(offset => (result[offset]?.meta.changes ?? 0) === 1).length;
+  return Number((result[result.length - 1]?.results[0] as { committed: number } | undefined)?.committed ?? 0);
 }
