@@ -1,0 +1,27 @@
+name: Temporary ws lock generation
+on:
+  push:
+    branches:
+      - fix/ws-cve-2026-140009
+permissions:
+  contents: read
+jobs:
+  lock:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4.4.0
+        with:
+          version: 10.13.1
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Generate lockfile
+        run: |
+          pnpm install --lockfile-only --ignore-scripts
+          git diff --exit-code -- . ':!pnpm-lock.yaml'
+          echo LOCK_DIFF_BEGIN
+          git diff --no-color -- pnpm-lock.yaml
+          echo LOCK_DIFF_END
