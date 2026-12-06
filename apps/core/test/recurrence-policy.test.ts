@@ -40,6 +40,8 @@ describe("Recurrence policy bindings", () => {
     expect(validateRecurrenceCapability(binding, fields).definition).toEqual(binding);
     expect(validateRecurrenceCapability(legacy, fields).definition).toEqual(legacy);
     expect(validateRecurrenceCapability({ ...binding, targetModel: "other" }, fields).issues.length).toBeGreaterThan(0);
+    const { targetModel: _target, ...missingTarget } = binding;
+    expect(validateRecurrenceCapability(missingTarget, fields).issues.some(issue => issue.path.endsWith("targetModel"))).toBe(true);
     expect(validateRecurrenceCapability({ ...binding, generateAheadDaysField: "label" }, fields).issues.length).toBeGreaterThan(0);
     expect(validateRecurrenceCapability({ ...binding, generateAheadDaysField: "grace" }, fields).issues.length).toBeGreaterThan(0);
   });
