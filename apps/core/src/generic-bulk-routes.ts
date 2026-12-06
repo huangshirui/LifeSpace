@@ -123,7 +123,7 @@ function asApiError(error: unknown): ApiError {
   if (error instanceof ApiError) return error;
   if (isRecordIdentityConflict(error)) return recordIdentityConflict();
   const message = error instanceof Error ? error.message : String(error);
-  if (message.includes("RECURRENCE_CURRENT_TASK_DELETE_FORBIDDEN")) return new ApiError("RECURRENCE_CURRENT_TASK_DELETE_FORBIDDEN", "Complete or cancel the current Task, or remove the Plan recurrence before deleting it", 409);
+  if (message.includes("RECURRENCE_CURRENT_TASK_DELETE_FORBIDDEN")) return new ApiError("RECURRENCE_CURRENT_TASK_DELETE_FORBIDDEN", "Complete or cancel to advance an active Plan; if the occurrence remains current, remove the Plan recurrence before deletion", 409);
   if (message.includes("RECURRENCE_VERSION_CONFLICT")) return new ApiError("VERSION_CONFLICT", "Recurring plan changed before commit", 409);
   if (message.includes("RECURRENCE_AUTHORITY_UNAVAILABLE")) return new ApiError("RECURRENCE_AUTHORITY_UNAVAILABLE", "Current enrolled authority is unavailable", 403);
   throw error;
