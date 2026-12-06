@@ -32,13 +32,20 @@ const earlier = (a: string, b: string) => a < b ? a : b;
 export function selectCalendarGeneration(input: CalendarGenerationInput): CalendarGeneration {
   const { rule, firstDueDate, today, endDate, policy, capacity, pendingCount, futureDueDate } = input;
   const tomorrow = addRecurrenceDays(today, 1);
-  const from = later(firstDueDate, input.cursorDate ?? today);
+  const cursor = input.cursorDate ?? today;
+  // Expired periods are not recovered after scheduler downtime. A null expiry
+  // intentionally keeps older obligations eligible for bounded recovery.
+  const unexpiredFrom = policy.expireAfterDays === null
+    ? cursor
+    : later(cursor, addRecurrenceDays(today, -policy.expireAfterDays));
+  const from = later(firstDueDate, unexpiredFrom);
   if (endDate && from > endDate) return { dates: [], cursorDate: from, nextMaterializeDate: null };
   // Suppress missed cycles while blocked, but allow today's occurrence if the
   // pending Task terminates later today. Do not change the calendar phase.
   if (!policy.allowAccumulation && pendingCount > 0) {
     const cursorDate = later(from, today);
-    return { dates: [], cursorDate, nextMaterializeDate: endDate && tomorrow > endDate ? null : tomorrow };
+    const nextWake = futureDueDate ?? tomorrow;
+    return { dates: [], cursorDate, nextMaterializeDate: endDate && nextWake > endDate ? null : nextWake };
   }
   if (capacity <= 0) return { dates: [], cursorDate: from, nextMaterializeDate: today };
   const leadThrough = addRecurrenceDays(today, policy.generateAheadDays);
