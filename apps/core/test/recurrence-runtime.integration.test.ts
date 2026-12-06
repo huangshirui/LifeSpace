@@ -282,6 +282,39 @@ describe("Metadata-driven Recurrence runtime", () => {
     expect((await getGenericResource(f.bindings, f.spaceId, f.taskModel, task.record_id))?.data.status).toBe("expired");
   });
 
+    it("rejects forged expiry actions and does not overwrite concurrent Task deadline edits", async () => {
+    const f = await fixture();
+    const today = spaceRecurrenceDate(new Date().toISOString(), "Asia/Shanghai");
+    const tomorrow = addRecurrenceDays(today, 1);
+    const cutoff = new Date(Date.parse(tomorrow + "T00:00:00+08:00")).toISOString();
+    const task = await createGenericResource(f.bindings, f.fresh(), f.spaceId, f.taskModel, { name: "Race", expiresOn: today });
+    const forged: Principal = { type: "service", id: "svc_lifespace_task_expiry", clientId: "internal", scopes: [], tokenId: "forged" };
+    await expect(updateGenericResource(f.bindings, forged, f.spaceId, f.taskModel, task.id, 1,
+      { status: "expired" }, "action", undefined, undefined, "expire")).rejects.toThrow("bounded platform lifecycle");
+    await f.db.prepare("UPDATE task_expiry_schedule SET expires_at='2099-01-01T00:00:00.000Z' WHERE space_id<>?").bind(f.spaceId).run();
+    let raced = false;
+    const db = countingDatabase(f.db, { roundTrips: 0, rowsRead: 0, sql: [] }, async statements => {
+      if (!raced && statements.some(sql => sql.includes("UPDATE resource_records SET") && sql.includes("FROM task_expiry_schedule e"))) {
+        raced = true;
+        await updateGenericResource(f.bindings, f.fresh(), f.spaceId, f.taskModel, task.id, 1, { expiresOn: tomorrow });
+      }
+    });
+    expect(await expireTasks({ ...f.bindings, DB: db }, cutoff)).toBe(0);
+    expect(raced).toBe(true);
+    const current = await getGenericResource(f.bindings, f.spaceId, f.taskModel, task.id);
+    expect(current).toMatchObject({ version: 2, data: { status: "pending", expiresOn: tomorrow } });
+    expect(await f.db.prepare("SELECT COUNT(*) AS n FROM resource_changes WHERE record_id=? AND action_key='expire'").bind(task.id).first()).toMatchObject({ n: 0 });
+  });
+
+  it("does not allow completing an ordinary Task past its expiry before the sweep", async () => {
+    const f = await fixture();
+    const today = spaceRecurrenceDate(new Date().toISOString(), "Asia/Shanghai");
+    const task = await createGenericResource(f.bindings, f.fresh(), f.spaceId, f.taskModel,
+      { name: "Past expiry", expiresOn: addRecurrenceDays(today, -1) });
+    await expect(executeWorkflowAction(f.bindings, f.fresh(), f.spaceId, f.taskModel, task.id, "complete", 1)).rejects.toThrow("Expired");
+    expect((await getGenericResource(f.bindings, f.spaceId, f.taskModel, task.id))?.version).toBe(1);
+  });
+
     it("20-plan batch stays bounded and current authority revocation blocks rolling generation", async () => {
     const f = await fixture(); const cost: DatabaseCost = { roundTrips: 0, rowsRead: 0, sql: [] };
     const bindings = { ...f.bindings, DB: countingDatabase(f.db, cost) };
