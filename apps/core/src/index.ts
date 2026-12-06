@@ -1,4 +1,5 @@
 import { runRecurrenceJobs } from "./recurrence-runtime";
+import { expireTasks } from "./task-expiry";
 import { reconcileExternalModels } from "./external-model";
 import { createApp } from "./app";
 import { dispatchPendingDomainEvents, processWebhookDeliveryQueue, type WebhookDeliveryQueueMessage } from "./eventing";
@@ -25,6 +26,7 @@ export default {
     const jobs = [
       ["eventing", dispatchPendingDomainEvents],
       ["external-models", reconcileExternalModels],
+      ["task-expiry", expireTasks],
       ["recurrence", runRecurrenceJobs],
       ["file-cleanup", cleanupFileUploads],
     ] as const;
