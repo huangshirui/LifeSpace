@@ -1,6 +1,6 @@
 import configuration from "../scheduled-jobs.json";
 
-export type ScheduledJob = "eventing" | "external-models" | "recurrence" | "file-cleanup";
+export type ScheduledJob = "eventing" | "external-models" | "task-expiry" | "recurrence" | "file-cleanup";
 type Intervals = Record<ScheduledJob, number>;
 const schedules: Record<"local" | "staging" | "production", Intervals> = configuration;
 
