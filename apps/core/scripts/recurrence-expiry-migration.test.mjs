@@ -32,6 +32,7 @@ test("schema 93/94 retains existing records and immutable occurrence and Change 
     const added = new Set(["expiresOn","expires_at","expiry_next_attempt_at","generation_source_json"]);
     for (const [table, before] of Object.entries(retained))
       assert.deepEqual(read(table).map(row => Object.fromEntries(Object.entries(row).filter(([key])=>!added.has(key)))), before.map(row => ({...row})));
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM task_expiry_schedule").get().n, 0);
     assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
     assert.throws(()=>db.exec("UPDATE resource_records SET deleted_at='new' WHERE id='rec_task2'"),/RECURRENCE_CURRENT_TASK_DELETE_FORBIDDEN/u);
   } finally { db.close(); }
