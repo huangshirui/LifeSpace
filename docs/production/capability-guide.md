@@ -6,16 +6,24 @@
 
 ## Production baseline
 
-- Release date: **2026-12-03 (UTC+8)**
-- Deployed release SHA: `eed0b252dd55a390e104f19bd8f956c7b8cc4d98`
-- Production workflow: **[Platform #47087243364](https://github.com/huangshirui/LifeSpace/actions/runs/47087243364)** ✅
-- Production Core: Kernel `0.61.0`, schema `92`; Identity contract `0.19.0`, schema `20`.
-- Active Model Contract: `mct_30667b9b76908ebb91b7df81d4a5b86d46f98908c352436af623c6e6fab7fb9e`; verifier reported 19 baseline-manifest models, Task v11, no semantic model republished by the verifier. Additional dynamically published models are not enumerated by this baseline count.
-- Independent releases: [Console #47136037867](https://github.com/huangshirui/LifeSpace/actions/runs/47136037867), `eed0b25`; [Account #47089939429](https://github.com/huangshirui/LifeSpace/actions/runs/47089939429), `eed0b25`; [private MCP Adapter #47135267959](https://github.com/huangshirui/lifespace-adapters/actions/runs/47135267959), `dbd63ad` (independently released; private transport only).
-- Release confidence: exact [Platform Staging #47084433026](https://github.com/huangshirui/LifeSpace/actions/runs/47084433026) and [Account Staging #47086542629](https://github.com/huangshirui/LifeSpace/actions/runs/47086542629), provenance, APAC, migration 92, HTTP/schema, isolation/bindings and Model Admin service authentication passed; Account code-only production passed. Owner confirmed real authorization on Production on 2026-12-03; not independent manual verification of every operation/browser/security variant.
-- Reconciled historical releases: Nov 17–18, 23, 25–27, 29 and Dec 3. Remaining consumer acceptance and unverified historical claims stay tracked in #499, #646, #652, #670 and relevant capability issues.
+- Release date: **2026-12-07 (UTC+8)**
+- Deployed release SHA: `3afaaf8a3ab951a6ca2ac6c159fe0647656263a0`
+- Production workflow: **[Platform #47673813976](https://github.com/huangshirui/LifeSpace/actions/runs/47673813976)** ✅ (attempt 2)
+- Production Core: Kernel `0.62.0`, schema `95`; Identity contract `0.19.0`, schema `20`.
+- Active Model Contract: `mct_c96c742843d47e6ce32a84ad4cf2a3ba081ab6260ec01fdcd7b501f20a3ff1f8` after independent TaskPlan v2 publication. Live Registry/contract readback confirms 25 published Native models (19 baseline + 6 independently registered models); Task v13 and TaskPlan v2 schema hashes match the accepted Staging definitions (TaskPlan v3 there).
+- Independent releases: [Console #47136037867](https://github.com/huangshirui/LifeSpace/actions/runs/47136037867), `eed0b25`; [Account #47089939429](https://github.com/huangshirui/LifeSpace/actions/runs/47089939429), `eed0b25`; [private MCP Adapter #47677146581](https://github.com/huangshirui/lifespace-adapters/actions/runs/47677146581), `db85365`; [HomeMew Web #47677838999](https://github.com/huangshirui/HomeMew/actions/runs/47677838999); [ALOHA Health #47677868069](https://github.com/huangshirui/aloha/actions/runs/47677868069). Independent releases do not establish business E2E.
+- Release confidence: exact [Staging #47665420629](https://github.com/huangshirui/LifeSpace/actions/runs/47665420629) and [Main Check #47665026801](https://github.com/huangshirui/LifeSpace/actions/runs/47665026801) passed; provenance, APAC, D1 recovery, migrations, HTTP/schema, isolation/bindings and Model Admin service authentication passed on Production attempt 2. Identity Smart Placement transient failure recovered (#662). Live Model Contract readback after TaskPlan publication and independent Adapter/application deployment verified. Production business-operation acceptance remains separate.
+- Historical release and remaining consumer/security acceptance tracked in #499, #646, #652, #662, #670, #697 and #702.
 
 > 本页与成功的 production workflow 精确绑定。main、PR 或 staging 中的能力不能自动视为 Production；已部署也不等于已完成所有真实业务场景验收。
+
+### 2026-12-07 · Recurrence / Task 独立生命周期与 MCP 工具发现
+
+- ✅ Production: #697/#698/#702/#703, migrations 93–95; optional immutable generationSource on generated Create Change (source model/record/version, occurrence and schedule revision, disclosed only with current source read/policy). Historical Changes are not backfilled.
+- ✅ Production: independent Task expiresOn inclusive local date (nullable), indexed next-midnight expiry and platform-only governed transition to expired, independent of source/occurrence or enrollment authority. Expired tasks are not actionable; normal authorized Task edits may set/clear the deadline. Healthy scheduler lag may be up to 15 minutes; backlog can increase lag.
+- ✅ Production: model-declared Recurrence target task and optional lead/expiry/accumulation role bindings. All source models default to 0 lead, null expiry, no accumulation. Calendar phase remains anchored; at most one future occurrence; no backfill before enrollment; bounded recovery. Completion-based generation uses actual completion or cancellation local date, never accumulates or sets recurrence-derived expiry. Cancellation ends only that Task, with successor for an active plan; pause/retire the plan first to prevent subsequent generation. skip-occurrence removed from current Task v13 public Actions. Historical records and previous definitions/Changes retained; no historical business-state rewrite. TaskPlan v2 independently published after platform rollout.
+- ✅ Production: private MCP Adapter #84 separates full unfiltered authorized catalog response limit (2 MiB) from filtered/ordinary results (128 KiB); bounded UTF-8 streaming, existing operation count and authorization checks preserved. No new Core grant or schema. Exact Staging real OAuth Direct discovery, plan creation, cancellation successor, pause/no successor, retire and cleanup passed; Production Adapter deployment succeeded, real Production OAuth/Delegation acceptance remains independent.
+- **Downstream evidence:** HomeMew Web and ALOHA Health independent Production deployment workflows succeeded. UI interactions, Mini Program and n8n saved workflows, single-environment Assistant Lite rollout, and Production business E2E are not established by these release records.
 
 ### 2026-12-03 · Content、entity_ref 查询及授权确认
 
@@ -147,7 +155,7 @@ Production 当前支持：
 - Relation Target Lookup / Reference Resolution；
 - configuration-time Model Semantic Discovery：`GET /api/v1/me/_discovery/models` 与 `GET /api/v1/me/_discovery/models/{modelKey}`，用于消费者在配置阶段获取当前 Application 可配置的静态模型语义；该能力与具体 Space 的 Membership / Data Grant / Delegation 分离，不授予任何 Space 数据 Authority。
 
-当前 active Model Contract 激活 **19 个**普通模型：上述 10 个 baseline、2 个足球模型及 7 个 Health v1 模型，完整版本见 Production baseline 和 Feature Matrix。`person_group` 仍与 Kernel Person Directory 严格分离。模型发布是 LifeSpace 平台事实，不自动授予 HomeMew 等 Application 的 Model Access，也不代表消费者 UI 已上线。
+当前 active Model Contract 激活 **25 个**普通模型：19 个 baseline（10 个基础、2 个足球、7 个 Health）及 6 个独立注册模型，完整版本见 Production baseline 和 Feature Matrix。`person_group` 仍与 Kernel Person Directory 严格分离。模型发布是 LifeSpace 平台事实，不自动授予 HomeMew 等 Application 的 Model Access，也不代表消费者 UI 已上线。
 
 ### 2.5 Query / 时间语义
 
