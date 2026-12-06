@@ -944,7 +944,7 @@ export async function planUpdateGenericMutation(
   const mutationToken = changeId();
   const nextVersion = previous.version + 1;
   const storageType = resourceAuditStorageType(principal.type);
-  const expiring = actionKey === "expire" || isTaskExpiryExecutor(principal);
+  const expiring = (model.key === "task" && actionKey === "expire") || isTaskExpiryExecutor(principal);
   if (expiring && (!isTaskExpiryExecutor(principal) || mutationMode !== "action" || actionKey !== "expire" ||
     model.key !== "task" || previous.data.status !== "pending" || prepared.data.status !== "expired" ||
     prepared.changedFields.length !== 1 || prepared.changedFields[0] !== "status" ||
