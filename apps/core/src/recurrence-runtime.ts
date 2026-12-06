@@ -61,10 +61,6 @@ function internal(root: Principal): Principal {
   const executor: Principal = { ...root, actor: { type: "service", id: "svc_lifespace_recurrence" }, displayName: "LifeSpace Recurrence" };
   internalExecutors.add(executor); return executor;
 }
-function windowDays(env: Bindings): number {
-  const value = Number(env.RECURRENCE_WINDOW_DAYS ?? 30);
-  return Number.isInteger(value) && value >= 0 && value <= 90 ? value : 30;
-}
 
 /** Set-wise preparation used by CRUD, explicit Batch and the indexed rolling worker. */
 export async function prepareRecurrenceMutations(env: Bindings, principal: Principal, spaceId: string, entries: readonly Entry[], preloadedStates?: State[]): Promise<void> {
@@ -208,7 +204,7 @@ async function generate(env: Bindings, prepared: Prepared, state: State, plan: G
   if (!taskDecision || !planDecision) throw new ApiError("RECURRENCE_AUTHORITY_UNAVAILABLE", "Current enrolled Plan/Task authority is unavailable", 403);
   await requireModelPolicy(env, internal(root), state.space_id, model, "update", plan, undefined, { ...planDecision.policyIdentity, actorPersonId: null });
   const rule = plan.data[b.ruleField] as RecurrenceRule;
-  const policy = resolveRecurrencePolicy(b, plan.data, rule, windowDays(env));
+  const policy = resolveRecurrencePolicy(b, plan.data, rule);
   const mutations = dates.map(date => {
     const occurrenceId = id("rco");
     const data: Record<string, unknown> = { name: plan.data[b.task.nameField], dueDate: date, recurrenceOccurrenceId: occurrenceId };
@@ -273,7 +269,7 @@ async function materialize(env: Bindings, prepared: Prepared, state: State, plan
   const today = spaceRecurrenceDate(timestamp, prepared.timezone), endDate = b.endDateField ? plan.data[b.endDateField] as string | null : null;
   if (endDate && endDate < today) return [];
   if (rule.mode === "calendar") {
-    const policy = resolveRecurrencePolicy(b, plan.data, rule, windowDays(env));
+    const policy = resolveRecurrencePolicy(b, plan.data, rule);
     const occurrences = [...prepared.occurrences.values()].filter(o => o.plan_record_id === plan.id);
     const pendingCount = occurrences.filter(o => prepared.resources.get(o.task_record_id)?.data.status === "pending").length;
     const futureDueDate = occurrences.filter(o => o.revision === state.revision && o.due_date > today)
@@ -370,11 +366,7 @@ export async function recurrenceMutationStatements(env: Bindings, principal: Pri
     // Completion history must never regain the cursor. Before an expiry
     // deadline, however, reopening a calendar Task restores its own outcome.
     if (binding && plan && rule?.mode === "calendar") {
-      if (!resolveRecurrencePolicy(binding, plan.data, rule, windowDays(env)).allowAccumulation &&
-        [...prepared.occurrences.values()].some(o => o.id !== occurrence.id && o.plan_record_id === plan.id &&
-          prepared.resources.get(o.task_record_id)?.data.status === "pending")) {
-        throw new ApiError("ACTION_NOT_AVAILABLE", "Another occurrence is already pending", 409);
-      }
+      // Reopen is a Task lifecycle action, not automatic generation.
       statements.push(env.DB.prepare("UPDATE recurrence_occurrences SET outcome='active',anchor_date=NULL,expiry_next_attempt_at=expires_at WHERE id=?").bind(occurrence.id));
       statements.push(...stateWrite(env, state, old.version, prepared.timezone));
     }
@@ -391,7 +383,7 @@ export async function recurrenceMutationStatements(env: Bindings, principal: Pri
     const binding = prepared.models.get(plan.modelKey)?.definition.capabilities?.recurrence;
     const rule = binding ? plan.data[binding.ruleField] as RecurrenceRule | null : null;
     if (binding && rule?.mode === "calendar" && plan.data[binding.statusField] === "active" &&
-      !resolveRecurrencePolicy(binding, plan.data, rule, windowDays(env)).allowAccumulation) {
+      !resolveRecurrencePolicy(binding, plan.data, rule).allowAccumulation) {
       // A terminal action should not backfill dates blocked by this Task, nor
       // require generating authority to complete/cancel an otherwise valid Task.
       const today = spaceRecurrenceDate(timestamp, prepared.timezone);
