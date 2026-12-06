@@ -97,21 +97,70 @@ describe("Metadata-driven Recurrence runtime", () => {
     expect(afterRetryTasks[1].dueDate).toBe(successorDueDate);
     expect(afterRetryTasks[1].occurrenceId).toBe(successorOccurrenceId);
   });
-  it("pause completion records anchor; resume creates one next Task; cancel requires explicit skip", async () => {
+  it("pause completion records anchor; resume creates one next Task", async () => {
     const f = await fixture();
     const plan = await createGenericResource(f.bindings, f.fresh(), f.spaceId, f.planModel, { title: "Maintenance", firstDue: "2026-11-01", repeat: completion });
     const first = (await f.tasks(plan.id))[0];
     const paused = await updateGenericResource(f.bindings, f.fresh(), f.spaceId, f.planModel, plan.id, 1, { status: "paused" });
     await executeWorkflowAction(f.bindings, f.fresh(), f.spaceId, f.taskModel, first.record_id, "complete", 1);
     expect(await f.tasks(plan.id)).toHaveLength(1);
-    await expect(executeWorkflowAction(f.bindings, f.fresh(), f.spaceId, f.taskModel, first.record_id, "skip-occurrence", 2)).rejects.toThrow("completed occurrence");
     await updateGenericResource(f.bindings, f.fresh(), f.spaceId, f.planModel, plan.id, paused.version, { status: "active" });
     expect(await f.tasks(plan.id)).toHaveLength(2);
-    const second = (await f.tasks(plan.id)).find(t => t.outcome === "active");
-    const cancelled = await executeWorkflowAction(f.bindings, f.fresh(), f.spaceId, f.taskModel, second.record_id, "cancel", 1);
-    expect(await f.tasks(plan.id)).toHaveLength(2);
-    await executeWorkflowAction(f.bindings, f.fresh(), f.spaceId, f.taskModel, second.record_id, "skip-occurrence", cancelled.version);
-    expect(await f.tasks(plan.id)).toHaveLength(3);
+  });
+
+  it("cancel advances current completion-based recurrence from the cancellation date without completing or terminating the Plan", async () => {
+    const f = await fixture();
+    const plan = await createGenericResource(f.bindings, f.fresh(), f.spaceId, f.planModel, { title: "Cancel", firstDue: "2026-11-01", repeat: completion });
+    const [first] = await f.tasks(plan.id);
+    const before = spaceRecurrenceDate(new Date().toISOString(), "Asia/Shanghai");
+    await expect(executeWorkflowAction(f.bindings, f.fresh(), f.spaceId, f.taskModel, first.record_id, "skip-occurrence", 1)).rejects.toThrow("not defined");
+    const attempts = await Promise.allSettled([1, 2].map(() => executeWorkflowAction(f.bindings, f.fresh(), f.spaceId, f.taskModel, first.record_id, "cancel", 1)));
+    expect(attempts.filter(r => r.status === "fulfilled")).toHaveLength(1);
+    const tasks = await f.tasks(plan.id);
+    expect(tasks).toHaveLength(2);
+    const cancelled = tasks.find(t => t.record_id === first.record_id);
+    expect(cancelled).toMatchObject({ status: "cancelled", outcome: "cancelled", completedAt: null });
+    const anchor = await f.db.prepare("SELECT anchor_date FROM recurrence_occurrences WHERE id=?").bind(first.occurrenceId).first<{anchor_date:string}>();
+    expect([before, spaceRecurrenceDate(new Date().toISOString(), "Asia/Shanghai")]).toContain(anchor!.anchor_date);
+    const successor = tasks.find(t => t.record_id !== first.record_id)!;
+    expect(successor).toMatchObject({ dueDate: addRecurrenceDays(anchor!.anchor_date, 30), status: "pending" });
+    expect((await getGenericResource(f.bindings, f.spaceId, f.planModel, plan.id))!.data.status).toBe("active");
+    const reopened = await executeWorkflowAction(f.bindings, f.fresh(), f.spaceId, f.taskModel, first.record_id, "reopen", 2);
+    await executeWorkflowAction(f.bindings, f.fresh(), f.spaceId, f.taskModel, first.record_id, "cancel", reopened.version);
+    expect((await f.tasks(plan.id)).map(t=>t.record_id).sort()).toEqual(tasks.map(t=>t.record_id).sort());
+  });
+
+  it("cancel while paused records the anchor; terminating the source separately prevents further generation", async () => {
+    const f = await fixture();
+    for (const status of ["paused", "ended"]) {
+      const plan = await createGenericResource(f.bindings, f.fresh(), f.spaceId, f.planModel, { title: status, firstDue: "2026-11-01", repeat: completion });
+      const [first] = await f.tasks(plan.id);
+      const stopped = await updateGenericResource(f.bindings, f.fresh(), f.spaceId, f.planModel, plan.id, 1, { status });
+      await executeWorkflowAction(f.bindings, f.fresh(), f.spaceId, f.taskModel, first.record_id, "cancel", 1);
+      expect(await f.tasks(plan.id)).toHaveLength(1);
+      const state = await f.db.prepare("SELECT anchor_date,stopped,next_materialize_date FROM recurrence_plans WHERE plan_record_id=?").bind(plan.id).first<{anchor_date:string;stopped:number;next_materialize_date:string|null}>();
+      expect(state).toMatchObject({ stopped: 0, next_materialize_date: null });
+      expect(state!.anchor_date).toBeTruthy();
+      expect((await getGenericResource(f.bindings, f.spaceId, f.planModel, plan.id))!.data.status).toBe(status);
+      if (status === "paused") {
+        await updateGenericResource(f.bindings, f.fresh(), f.spaceId, f.planModel, plan.id, stopped.version, { status: "active" });
+        expect((await f.tasks(plan.id)).find(t=>t.record_id!==first.record_id)).toMatchObject({ dueDate: addRecurrenceDays(state!.anchor_date,30), status:"pending" });
+      }
+    }
+  });
+
+  it("calendar cancellation retains calendar phase and the active source", async () => {
+    const f = await fixture(true);
+    const today = spaceRecurrenceDate(new Date().toISOString(), "Asia/Shanghai");
+    const plan = await createGenericResource(f.bindings, f.fresh(), f.spaceId, f.planModel, { title:"Calendar cancel",firstDue:today,repeat:{mode:"calendar",frequency:"daily",interval:1} });
+    const [first] = await f.tasks(plan.id);
+    await executeWorkflowAction(f.bindings,f.fresh(),f.spaceId,f.taskModel,first.record_id,"cancel",1);
+    const nextDate=addRecurrenceDays(today,1);
+    await f.db.prepare("UPDATE recurrence_plans SET next_materialize_at='2099-01-01T00:00:00.000Z' WHERE space_id<>? AND next_materialize_at IS NOT NULL").bind(f.spaceId).run();
+    await rollRecurrenceWindow(f.bindings,new Date(Date.parse(nextDate+"T12:00:00+08:00")).toISOString());
+    const tasks=await f.tasks(plan.id);
+    expect(tasks.map(t=>[t.dueDate,t.status])).toEqual([[today,"cancelled"],[nextDate,"pending"]]);
+    expect((await getGenericResource(f.bindings,f.spaceId,f.planModel,plan.id))!.data.status).toBe("active");
   });
   it("calendar with explicit accumulation does not wait for completion; endDate bounds tasks; rule edits cancel only future tasks", async () => {
     const f = await fixture(true);
