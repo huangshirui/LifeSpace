@@ -49,13 +49,13 @@ export function selectCalendarGeneration(input: CalendarGenerationInput): Calend
   // earlier through the normal state transition.
   if (!policy.allowAccumulation && pendingCount > 0) {
     const cursorDate = later(from, today);
-    const nextCandidate = futureDueDate ?? nextCalendarOccurrenceDate(rule, firstDueDate, cursorDate);
+    // Keep a daily bounded wake while a non-accumulating Task is pending:
+    // expiry or deletion may release the slot before the next recurrence date.
+    const nextWake = futureDueDate ?? tomorrow;
     return {
       dates: [],
       cursorDate,
-      nextMaterializeDate: futureDueDate && (!endDate || futureDueDate <= endDate)
-        ? futureDueDate
-        : nextAt(nextCandidate, true),
+      nextMaterializeDate: endDate && nextWake > endDate ? null : nextWake,
     };
   }
   if (capacity <= 0) return { dates: [], cursorDate: from, nextMaterializeDate: today };
@@ -81,7 +81,7 @@ export function selectCalendarGeneration(input: CalendarGenerationInput): Calend
   const nextCandidate = result.nextDate ?? nextCalendarOccurrenceDate(rule, firstDueDate, cursorDate);
   const nextMaterializeDate = remainingEligible
     ? today
-    : future ?? nextAt(nextCandidate, !policy.allowAccumulation && dates.length > 0);
+    : future ?? (!policy.allowAccumulation && dates.length > 0 ? tomorrow : nextAt(nextCandidate, false));
   return { dates, cursorDate, nextMaterializeDate };
 }
 
