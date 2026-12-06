@@ -1,4 +1,4 @@
-import { addRecurrenceDays, calendarOccurrences, type RecurrenceRule } from "./recurrence-rule";
+import { addRecurrenceDays, calendarOccurrences, nextCalendarOccurrenceDate, type RecurrenceRule } from "./recurrence-rule";
 import type { RecurrencePolicy } from "./recurrence-definition";
 
 type CalendarRule = Extract<RecurrenceRule, { mode: "calendar" }>;
@@ -40,19 +40,31 @@ export function selectCalendarGeneration(input: CalendarGenerationInput): Calend
     : later(cursor, addRecurrenceDays(today, -policy.expireAfterDays));
   const from = later(firstDueDate, unexpiredFrom);
   if (endDate && from > endDate) return { dates: [], cursorDate: from, nextMaterializeDate: null };
-  // Suppress missed cycles while blocked, but allow today's occurrence if the
-  // pending Task terminates later today. Do not change the calendar phase.
+  const nextAt = (candidate: string | null, waitUntilDue: boolean): string | null => {
+    if (!candidate || (endDate && candidate > endDate)) return null;
+    return later(tomorrow, waitUntilDue ? candidate : addRecurrenceDays(candidate, -policy.generateAheadDays));
+  };
+  // A blocked non-accumulating plan sleeps until the next due date (or an
+  // existing future occurrence). Completion/cancel/expiry actions can wake it
+  // earlier through the normal state transition.
   if (!policy.allowAccumulation && pendingCount > 0) {
     const cursorDate = later(from, today);
-    const nextWake = futureDueDate ?? tomorrow;
-    return { dates: [], cursorDate, nextMaterializeDate: endDate && nextWake > endDate ? null : nextWake };
+    const nextCandidate = futureDueDate ?? nextCalendarOccurrenceDate(rule, firstDueDate, cursorDate);
+    return {
+      dates: [],
+      cursorDate,
+      nextMaterializeDate: futureDueDate && (!endDate || futureDueDate <= endDate)
+        ? futureDueDate
+        : nextAt(nextCandidate, true),
+    };
   }
   if (capacity <= 0) return { dates: [], cursorDate: from, nextMaterializeDate: today };
   const leadThrough = addRecurrenceDays(today, policy.generateAheadDays);
   const through = endDate ? earlier(endDate, leadThrough) : leadThrough;
   const eligibleThrough = futureDueDate ? earlier(through, today) : through;
   if (from > eligibleThrough) {
-    return { dates: [], cursorDate: from, nextMaterializeDate: futureDueDate ?? later(tomorrow, addRecurrenceDays(from, -policy.generateAheadDays)) };
+    if (futureDueDate) return { dates: [], cursorDate: from, nextMaterializeDate: !endDate || futureDueDate <= endDate ? futureDueDate : null };
+    return { dates: [], cursorDate: from, nextMaterializeDate: nextAt(nextCalendarOccurrenceDate(rule, firstDueDate, from), false) };
   }
   const limit = Math.min(capacity, policy.allowAccumulation ? capacity : 1);
   const result = calendarOccurrences(rule, firstDueDate, from, eligibleThrough, limit);
@@ -63,12 +75,14 @@ export function selectCalendarGeneration(input: CalendarGenerationInput): Calend
     ? addRecurrenceDays(dates[dates.length - 1]!, 1)
     : addRecurrenceDays(eligibleThrough, 1);
   if (endDate && cursorDate > endDate) return { dates, cursorDate, nextMaterializeDate: null };
-  // A bounded catch-up may still have due work; retry promptly without creating
-  // another future occurrence. Otherwise wait for the occupied future slot or
-  // the next daily scheduling boundary.
-  const remainingEligible = result.nextDate != null && dates.length === limit && policy.allowAccumulation
+  const remainingEligible = result.nextDate != null && result.nextDate <= eligibleThrough
+    && dates.length === limit && policy.allowAccumulation
     && (result.nextDate <= today || future === null);
-  return { dates, cursorDate, nextMaterializeDate: remainingEligible ? today : future ?? tomorrow };
+  const nextCandidate = result.nextDate ?? nextCalendarOccurrenceDate(rule, firstDueDate, cursorDate);
+  const nextMaterializeDate = remainingEligible
+    ? today
+    : future ?? nextAt(nextCandidate, !policy.allowAccumulation && dates.length > 0);
+  return { dates, cursorDate, nextMaterializeDate };
 }
 
 /** Inclusive final execution day. The caller schedules expiry at next local midnight. */
