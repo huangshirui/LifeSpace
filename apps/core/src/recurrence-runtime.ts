@@ -265,7 +265,9 @@ async function materialize(env: Bindings, prepared: Prepared, state: State, plan
   state.next_materialize_date = null;
   if (!rule || plan.data[b.statusField] !== "active" || state.stopped) return [];
   const today = spaceRecurrenceDate(timestamp, prepared.timezone), endDate = b.endDateField ? plan.data[b.endDateField] as string | null : null;
-  if (endDate && endDate < today) return [];
+  // Calendar endDate bounds occurrence dates, not the recovery instant.
+  // Completion-based schedules retain their existing end-of-plan semantics.
+  if (rule.mode !== "calendar" && endDate && endDate < today) return [];
   if (rule.mode === "calendar") {
     const policy = resolveRecurrencePolicy(b, plan.data, rule);
     const occurrences = [...prepared.occurrences.values()].filter(o => o.plan_record_id === plan.id);
@@ -301,14 +303,21 @@ export async function recurrenceMutationStatements(env: Bindings, principal: Pri
     // projection is not a prerequisite to expiry and never loads source data.
     if (typeof data.recurrenceOccurrenceId !== "string") return [];
     const committed = "EXISTS(SELECT 1 FROM resource_records WHERE id=? AND space_id=? AND model_key='task' AND mutation_token=?)";
+    // The deadline releases a non-accumulating calendar's blocked slot on
+    // the day after expiresOn, even if the scheduler was offline for days.
+    // Never recover occurrences that were blocked before that logical date.
+    const releasedOn = addRecurrenceDays(String(data.expiresOn), 1);
     return [
       env.DB.prepare(`UPDATE recurrence_plans SET version=version+1,
+        cursor_date=CASE WHEN json_extract(config_json,'$[0].mode')='calendar'
+          AND COALESCE(json_extract(config_json,'$[2].allowAccumulation'),0)=0
+          AND (cursor_date IS NULL OR cursor_date<?) THEN ? ELSE cursor_date END,
         stopped=CASE WHEN current_occurrence_id=? AND json_extract(config_json,'$[0].mode')='after_completion' THEN 1 ELSE stopped END,
         next_materialize_date=CASE WHEN current_occurrence_id=? AND json_extract(config_json,'$[0].mode')='after_completion' THEN NULL ELSE next_materialize_date END,
         next_materialize_at=CASE WHEN current_occurrence_id=? AND json_extract(config_json,'$[0].mode')='after_completion' THEN NULL ELSE next_materialize_at END
         WHERE space_id=? AND plan_record_id IN (SELECT plan_record_id FROM recurrence_occurrences WHERE id=? AND task_record_id=?)
           AND ${committed}`)
-        .bind(data.recurrenceOccurrenceId, data.recurrenceOccurrenceId, data.recurrenceOccurrenceId, spaceId,
+        .bind(releasedOn, releasedOn, data.recurrenceOccurrenceId, data.recurrenceOccurrenceId, data.recurrenceOccurrenceId, spaceId,
           data.recurrenceOccurrenceId, recordId, recordId, spaceId, mutationToken),
       env.DB.prepare(`UPDATE recurrence_occurrences SET outcome='expired' WHERE id=? AND task_record_id=?
         AND plan_record_id IN (SELECT plan_record_id FROM recurrence_plans WHERE space_id=?) AND ${committed}`)
