@@ -15,10 +15,10 @@ const select = (overrides: Partial<CalendarGenerationInput> = {}) => selectCalen
 });
 
 describe("Recurrence policy bindings", () => {
-  it("reads business values through arbitrary source-field names, with new and legacy defaults", () => {
+  it("reads business values through arbitrary source-field names, with identical defaults for old and new bindings", () => {
     expect(resolveRecurrencePolicy(binding, { lead: 90, grace: 0, backlog: true }, calendar)).toEqual({ generateAheadDays: 90, expireAfterDays: 0, allowAccumulation: true });
     expect(resolveRecurrencePolicy(binding, {}, calendar)).toEqual({ generateAheadDays: 0, expireAfterDays: null, allowAccumulation: false });
-    expect(resolveRecurrencePolicy(legacy, {}, calendar, 7)).toEqual({ generateAheadDays: 7, expireAfterDays: null, allowAccumulation: true });
+    expect(resolveRecurrencePolicy(legacy, {}, calendar)).toEqual({ generateAheadDays: 0, expireAfterDays: null, allowAccumulation: false });
     expect(resolveRecurrencePolicy(legacy, {}, completion)).toEqual({ generateAheadDays: 0, expireAfterDays: null, allowAccumulation: false });
   });
 
