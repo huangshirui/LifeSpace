@@ -7,8 +7,10 @@ import { evaluateRecurrenceRoots, evaluateModelAccessMany, type ModelAccessDecis
 import { requireModelPolicy } from "./policy";
 import { getTypedResourcesByModels } from "./typed-resource-batch";
 import { collectRelationProjections, collectFileProjections, planCreateGenericMutation, planUpdateGenericMutation, prepareCreateGenericMutation, prepareUpdateGenericMutation, validateRelationProjectionGroups, validateFileProjectionGroups, type GenericResource, type MutationAttribution } from "./generic-resource";
-import { addRecurrenceDays, addRecurrenceInterval, calendarOccurrences, spaceRecurrenceDate, type RecurrenceRule } from "./recurrence-rule";
+import { addRecurrenceDays, addRecurrenceInterval, spaceRecurrenceDate, type RecurrenceRule } from "./recurrence-rule";
 import { parseEntityRef } from "./entity-ref";
+import { resolveRecurrencePolicy } from "./recurrence-definition";
+import { selectCalendarGeneration } from "./recurrence-policy";
 
 type State = {
   plan_record_id: string; space_id: string; model_key: string; revision: number; config_json: string; version: number;
@@ -54,10 +56,17 @@ export async function prepareRecurrenceMutations(env: Bindings, principal: Princ
   const results = await env.DB.batch([
     env.DB.prepare("SELECT timezone FROM spaces WHERE id=? AND deleted_at IS NULL").bind(spaceId),
     env.DB.prepare(`SELECT p.* FROM recurrence_plans p WHERE p.space_id=? AND p.plan_record_id IN (${selection})`).bind(spaceId, JSON.stringify(ids), JSON.stringify(occurrenceIds)),
-    env.DB.prepare(`SELECT o.* FROM recurrence_occurrences o WHERE o.plan_record_id IN (SELECT p.plan_record_id FROM recurrence_plans p WHERE p.space_id=? AND p.plan_record_id IN (${selection})) AND o.outcome='active' AND o.due_date>=date('now','-1 day')
+    env.DB.prepare(`SELECT o.* FROM recurrence_occurrences o WHERE o.plan_record_id IN (SELECT p.plan_record_id FROM recurrence_plans p WHERE p.space_id=? AND p.plan_record_id IN (${selection})) AND o.due_date>=date('now','-1 day')
+      UNION SELECT * FROM recurrence_occurrences WHERE id IN (
+        SELECT (SELECT o.id FROM recurrence_occurrences o
+          JOIN mdl_task t ON t.record_id=o.task_record_id
+          JOIN resource_records r ON r.id=o.task_record_id
+          WHERE o.plan_record_id=p.plan_record_id AND t.status='pending' AND r.deleted_at IS NULL
+          ORDER BY o.due_date DESC,o.id LIMIT 1)
+        FROM recurrence_plans p WHERE p.space_id=? AND p.plan_record_id IN (${selection}))
       UNION SELECT * FROM recurrence_occurrences WHERE id IN (SELECT value FROM json_each(?))
       UNION SELECT * FROM recurrence_occurrences WHERE id IN (SELECT current_occurrence_id FROM recurrence_plans WHERE plan_record_id IN (${selection}))`)
-      .bind(spaceId, JSON.stringify(ids), JSON.stringify(occurrenceIds), JSON.stringify(occurrenceIds), JSON.stringify(ids), JSON.stringify(occurrenceIds)),
+      .bind(spaceId, JSON.stringify(ids), JSON.stringify(occurrenceIds), spaceId, JSON.stringify(ids), JSON.stringify(occurrenceIds), JSON.stringify(occurrenceIds), JSON.stringify(ids), JSON.stringify(occurrenceIds)),
   ]);
   const timezone = (results[0]?.results[0] as { timezone: string } | undefined)?.timezone;
   if (!timezone) throw new ApiError("SPACE_NOT_FOUND", "Space unavailable", 404);
@@ -200,12 +209,21 @@ async function generate(env: Bindings, prepared: Prepared, state: State, plan: G
   if (dates.length) statements.push(env.DB.prepare(`INSERT OR IGNORE INTO resource_change_sets(id,space_id,application_id,principal_type,principal_id,actor_type,actor_id,operation_count,occurred_at) VALUES(?,?,?,?,?,'service','svc_lifespace_recurrence',?,?)`).bind(changeSetId, state.space_id, root.clientId, root.type, root.id, dates.length, timestamp), env.DB.prepare("UPDATE resource_change_sets SET committed_at=NULL,operation_count=(SELECT COUNT(*) FROM resource_changes WHERE change_set_id=?)+? WHERE id=?").bind(changeSetId, dates.length, changeSetId));
   for (const mutation of mutations) {
     await requireModelPolicy(env, internal(root), state.space_id, prepared.task, "create", undefined, mutation.prepared.data, { ...taskDecision.policyIdentity, actorPersonId: null });
-    const taskPlan = await planCreateGenericMutation(env, internal(root), state.space_id, prepared.task, mutation.prepared, undefined, { changeSetId }, timestamp);
+    const taskPlan = await planCreateGenericMutation(env, internal(root), state.space_id, prepared.task, mutation.prepared, undefined, {
+      changeSetId,
+      generationSource: { mechanism: "recurrence", sourceModelKey: model.key, sourceRecordId: plan.id,
+        sourceRecordVersion: plan.version, occurrenceId: mutation.occurrenceId, scheduleRevision: state.revision },
+    }, timestamp);
     statements.push(...taskPlan.statements);
     const relationId = id("rel");
     statements.push(env.DB.prepare(`INSERT INTO semantic_relations(id,space_id,source_model_key,source_record_id,predicate,target_model_key,target_record_id,created_at) VALUES(?,?,'task',?,'generated_from',?,?,?)`).bind(relationId, state.space_id, taskPlan.resource!.id, model.key, plan.id, timestamp));
     statements.push(env.DB.prepare(`INSERT INTO semantic_relation_changes(id,relation_id,space_id,source_model_key,source_record_id,predicate,target_model_key,target_record_id,operation,principal_type,principal_id,actor_type,actor_id,application_id,source_resource_change_id,change_set_id,occurred_at) VALUES(?,?,?,'task',?,'generated_from',?,?,'create',?,?,'service','svc_lifespace_recurrence',?,?,?,?)`).bind(id("chg"), relationId, state.space_id, taskPlan.resource!.id, model.key, plan.id, root.type, root.id, root.clientId, taskPlan.changeId, changeSetId, timestamp));
     statements.push(env.DB.prepare(`INSERT INTO recurrence_occurrences(id,plan_record_id,revision,identity,due_date,task_record_id,predecessor_id,outcome) VALUES(?,?,?,?,?,?,?,'active')`).bind(mutation.occurrenceId, plan.id, state.revision, predecessor ?? mutation.date, mutation.date, taskPlan.resource!.id, predecessor ?? null));
+    const task = taskPlan.resource!;
+    prepared.resources.set(task.id, task);
+    prepared.occurrences.set(mutation.occurrenceId, { id: mutation.occurrenceId, plan_record_id: plan.id,
+      revision: state.revision, due_date: mutation.date, task_record_id: task.id,
+      predecessor_id: predecessor ?? null, outcome: "active", anchor_date: null });
     if ((plan.data[b.ruleField] as RecurrenceRule).mode === "after_completion") state.current_occurrence_id = mutation.occurrenceId;
   }
   prepared.remaining -= dates.length;
@@ -221,14 +239,19 @@ async function materialize(env: Bindings, prepared: Prepared, state: State, plan
   const today = spaceRecurrenceDate(timestamp, prepared.timezone), endDate = b.endDateField ? plan.data[b.endDateField] as string | null : null;
   if (endDate && endDate < today) return [];
   if (rule.mode === "calendar") {
-    const through = endDate && endDate < addRecurrenceDays(today, windowDays(env)) ? endDate : addRecurrenceDays(today, windowDays(env));
-    const from = resume ? (state.cursor_date && state.cursor_date > today ? state.cursor_date : today) : state.cursor_date ?? String(plan.data[b.firstDueDateField]);
-    const capacity = prepared.remaining - prepared.reservedCompletionSlots;
-    if (capacity <= 0) { state.cursor_date = from; state.next_materialize_date = today; return []; }
-    const result = calendarOccurrences(rule, String(plan.data[b.firstDueDateField]), from, through, capacity);
-    const statements = await generate(env, prepared, state, plan, result.dates, timestamp);
-    state.cursor_date = result.nextDate ?? addRecurrenceDays(through, 1);
-    state.next_materialize_date = result.nextDate ? today : addRecurrenceDays(today, 1);
+    const policy = resolveRecurrencePolicy(b, plan.data, rule, windowDays(env));
+    const occurrences = [...prepared.occurrences.values()].filter(o => o.plan_record_id === plan.id);
+    const pendingCount = occurrences.filter(o => prepared.resources.get(o.task_record_id)?.data.status === "pending").length;
+    const futureDueDate = occurrences.filter(o => o.revision === state.revision && o.due_date > today)
+      .map(o => o.due_date).sort()[0] ?? null;
+    const cursorDate = resume && (!state.cursor_date || state.cursor_date < today) ? today : state.cursor_date;
+    const selection = selectCalendarGeneration({
+      rule, firstDueDate: String(plan.data[b.firstDueDateField]), cursorDate, today, endDate, policy,
+      capacity: prepared.remaining - prepared.reservedCompletionSlots, pendingCount, futureDueDate,
+    });
+    const statements = await generate(env, prepared, state, plan, selection.dates, timestamp);
+    state.cursor_date = selection.cursorDate;
+    state.next_materialize_date = selection.nextMaterializeDate;
     return statements;
   }
   const current = state.current_occurrence_id ? prepared.occurrences.get(state.current_occurrence_id) : undefined;
@@ -308,6 +331,18 @@ export async function recurrenceMutationStatements(env: Bindings, principal: Pri
     state.anchor_date = anchor; state.stopped = 0; prepared.occurrences.set(occurrence.id, { ...occurrence, outcome, anchor_date: anchor });
     if (plan) statements.push(...await materialize(env, prepared, state, plan, timestamp, false));
   } else if (old.current_occurrence_id === occurrence.id) { state.stopped = 1; state.next_materialize_date = null; }
+  else if (plan) {
+    const binding = prepared.models.get(plan.modelKey)?.definition.capabilities?.recurrence;
+    const rule = binding ? plan.data[binding.ruleField] as RecurrenceRule | null : null;
+    if (binding && rule?.mode === "calendar" && plan.data[binding.statusField] === "active" &&
+      !resolveRecurrencePolicy(binding, plan.data, rule, windowDays(env)).allowAccumulation) {
+      // A terminal action should not backfill dates blocked by this Task, nor
+      // require generating authority to complete/cancel an otherwise valid Task.
+      const today = spaceRecurrenceDate(timestamp, prepared.timezone);
+      if (state.cursor_date && state.cursor_date < today) state.cursor_date = today;
+      state.next_materialize_date = today;
+    }
+  }
   statements.push(...stateWrite(env, state, old.version, prepared.timezone));
   return statements;
 }

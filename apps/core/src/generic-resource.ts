@@ -64,7 +64,17 @@ export type ResourceMutationExtension = (
   context: ResourceMutationExtensionContext,
 ) => Promise<D1PreparedStatement[]> | D1PreparedStatement[];
 
+export type ChangeGenerationSource = {
+  mechanism: "recurrence";
+  sourceModelKey: string;
+  sourceRecordId: string;
+  sourceRecordVersion: number;
+  occurrenceId: string;
+  scheduleRevision: number;
+};
+
 export type MutationAttribution = {
+  generationSource?: ChangeGenerationSource;
   delegationId?: string | null;
   delegationChain?: readonly string[];
   changeSetId?: string | null;
@@ -183,6 +193,9 @@ export function changeStatement(
   if (operation !== "action" && actionKey) {
     throw new ApiError("CHANGE_EVIDENCE_INCOMPLETE", "Only Action mutations may carry actionKey evidence", 500);
   }
+  if (attribution.generationSource && (operation !== "create" || !isRecurrenceExecutor(principal))) {
+    throw new ApiError("CHANGE_EVIDENCE_INCOMPLETE", "Generation evidence requires a platform-generated Create Change", 500);
+  }
   const actor = operationActor(principal);
   const values = [
     id,
@@ -203,20 +216,21 @@ export function changeStatement(
     attribution.bulkId ?? null,
     JSON.stringify([...new Set(changedFields)].sort()),
     JSON.stringify(fieldChanges),
+    attribution.generationSource ? JSON.stringify(attribution.generationSource) : null,
     timestamp,
   ];
   if (!mutationToken) {
     return env.DB.prepare(`INSERT INTO resource_changes(
       id,record_id,space_id,model_key,operation,action_key,version_before,version_after,
       principal_type,principal_id,actor_type,actor_id,application_id,delegation_id,change_set_id,bulk_id,
-      changed_fields_json,field_changes_json,occurred_at
-    ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(...values);
+      changed_fields_json,field_changes_json,generation_source_json,occurred_at
+    ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(...values);
   }
   return env.DB.prepare(`INSERT INTO resource_changes(
       id,record_id,space_id,model_key,operation,action_key,version_before,version_after,
       principal_type,principal_id,actor_type,actor_id,application_id,delegation_id,change_set_id,bulk_id,
-      changed_fields_json,field_changes_json,occurred_at
-    ) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?
+      changed_fields_json,field_changes_json,generation_source_json,occurred_at
+    ) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?
       WHERE EXISTS(SELECT 1 FROM resource_records WHERE id=? AND mutation_token=?)`)
     .bind(...values, recordId, mutationToken);
 }

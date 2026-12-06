@@ -59,6 +59,16 @@ describe("Metadata-driven Recurrence runtime", () => {
     const plan = await createGenericResource(f.bindings, f.fresh(), f.spaceId, f.planModel, { title: "Filter", firstDue: "2026-11-01", repeat: completion, who: f.personId });
     const tasks = await f.tasks(plan.id); expect(tasks).toHaveLength(1); expect(tasks[0].dueDate).toBe("2026-11-01");
     expect(JSON.parse(tasks[0].subject)).toEqual({ kind: "person", personId: f.personId });
+    const evidence = await f.db.prepare("SELECT generation_source_json,principal_id,actor_id,application_id FROM resource_changes WHERE record_id=? AND operation='create'").bind(tasks[0].record_id)
+      .first<{generation_source_json: string; principal_id: string; actor_id: string; application_id: string}>();
+    expect(JSON.parse(evidence!.generation_source_json)).toEqual({
+      mechanism: "recurrence", sourceModelKey: f.modelKey, sourceRecordId: plan.id,
+      sourceRecordVersion: 1, occurrenceId: tasks[0].occurrenceId, scheduleRevision: 1,
+    });
+    expect(evidence).toMatchObject({ principal_id: f.principal.id, actor_id: "svc_lifespace_recurrence", application_id: f.principal.clientId });
+    const plainEvidence = await f.db.prepare("SELECT generation_source_json FROM resource_changes WHERE record_id=?").bind(plain.id)
+      .first<{generation_source_json: string | null}>();
+    expect(plainEvidence?.generation_source_json).toBeNull();
     expect((await f.db.prepare("SELECT COUNT(*) n FROM semantic_relations WHERE target_record_id=? AND predicate='generated_from'").bind(plan.id).first<any>()).n).toBe(1);
     const read = await getGenericResource(f.bindings, f.spaceId, f.planModel, plan.id);
     expect(read!.data.repeat).toEqual(completion);
@@ -103,10 +113,10 @@ describe("Metadata-driven Recurrence runtime", () => {
     const f = await fixture();
     const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
     const plan = await createGenericResource(f.bindings, f.fresh(), f.spaceId, f.planModel, { title: "Calendar", firstDue: today, repeat: { mode: "calendar", frequency: "daily", interval: 1 } });
-    expect(await f.tasks(plan.id)).toHaveLength(6);
+    expect(await f.tasks(plan.id)).toHaveLength(2);
     await updateGenericResource(f.bindings, f.fresh(), f.spaceId, f.planModel, plan.id, 1, { repeat: { mode: "calendar", frequency: "daily", interval: 2 } });
     const tasks = await f.tasks(plan.id);
-    expect(tasks.filter(t => t.status === "cancelled")).toHaveLength(5);
+    expect(tasks.filter(t => t.status === "cancelled")).toHaveLength(1);
     expect(tasks.filter(t => t.dueDate === today)).toHaveLength(1);
     const bounded = await createGenericResource(f.bindings, f.fresh(), f.spaceId, f.planModel, { title: "End", firstDue: today, end: today, repeat: { mode: "calendar", frequency: "daily", interval: 1 } });
     expect(await f.tasks(bounded.id)).toHaveLength(1);
