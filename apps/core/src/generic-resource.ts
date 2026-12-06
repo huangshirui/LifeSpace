@@ -1,6 +1,7 @@
 import { encryptedCreateRecordId, extractEncryptedCreateIdentity, requireCurrentEncryptedTextKey, type SpaceKeyVersionReader } from "./encrypted-mutation";
 import { parseEncryptedText } from "./field-encryption";
 import { isRecurrenceExecutor, recurrenceMutationStatements } from "./recurrence-runtime";
+import { isTaskExpiryExecutor, taskExpiryMutationStatements } from "./task-expiry";
 import { parseEntityRef } from "./entity-ref";
 import { parseRecurrenceRule } from "./recurrence-rule";
 import { parseFileRefList } from "./file-ref";
@@ -64,7 +65,17 @@ export type ResourceMutationExtension = (
   context: ResourceMutationExtensionContext,
 ) => Promise<D1PreparedStatement[]> | D1PreparedStatement[];
 
+export type ChangeGenerationSource = {
+  mechanism: "recurrence";
+  sourceModelKey: string;
+  sourceRecordId: string;
+  sourceRecordVersion: number;
+  occurrenceId: string;
+  scheduleRevision: number;
+};
+
 export type MutationAttribution = {
+  generationSource?: ChangeGenerationSource;
   delegationId?: string | null;
   delegationChain?: readonly string[];
   changeSetId?: string | null;
@@ -183,6 +194,9 @@ export function changeStatement(
   if (operation !== "action" && actionKey) {
     throw new ApiError("CHANGE_EVIDENCE_INCOMPLETE", "Only Action mutations may carry actionKey evidence", 500);
   }
+  if (attribution.generationSource && (operation !== "create" || !isRecurrenceExecutor(principal))) {
+    throw new ApiError("CHANGE_EVIDENCE_INCOMPLETE", "Generation evidence requires a platform-generated Create Change", 500);
+  }
   const actor = operationActor(principal);
   const values = [
     id,
@@ -203,20 +217,21 @@ export function changeStatement(
     attribution.bulkId ?? null,
     JSON.stringify([...new Set(changedFields)].sort()),
     JSON.stringify(fieldChanges),
+    attribution.generationSource ? JSON.stringify(attribution.generationSource) : null,
     timestamp,
   ];
   if (!mutationToken) {
     return env.DB.prepare(`INSERT INTO resource_changes(
       id,record_id,space_id,model_key,operation,action_key,version_before,version_after,
       principal_type,principal_id,actor_type,actor_id,application_id,delegation_id,change_set_id,bulk_id,
-      changed_fields_json,field_changes_json,occurred_at
-    ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(...values);
+      changed_fields_json,field_changes_json,generation_source_json,occurred_at
+    ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(...values);
   }
   return env.DB.prepare(`INSERT INTO resource_changes(
       id,record_id,space_id,model_key,operation,action_key,version_before,version_after,
       principal_type,principal_id,actor_type,actor_id,application_id,delegation_id,change_set_id,bulk_id,
-      changed_fields_json,field_changes_json,occurred_at
-    ) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?
+      changed_fields_json,field_changes_json,generation_source_json,occurred_at
+    ) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?
       WHERE EXISTS(SELECT 1 FROM resource_records WHERE id=? AND mutation_token=?)`)
     .bind(...values, recordId, mutationToken);
 }
@@ -809,6 +824,7 @@ export async function planCreateGenericMutation(
   timestamp = new Date().toISOString(),
   reservedRecordId?: string,
   readEncryptionKey?: SpaceKeyVersionReader,
+  preparedTaskExpiryTimezone?: string,
 ): Promise<ResourceMutationPlan> {
   const id = encryptedCreateRecordId(model.definition, prepared.data, prepared.recordId, reservedRecordId) ?? createId();
   await requireCurrentEncryptedTextKey(env, spaceId, model.definition, prepared.data, readEncryptionKey);
@@ -855,6 +871,7 @@ export async function planCreateGenericMutation(
       mutationToken,
     }));
   }
+  statements.push(...await taskExpiryMutationStatements(env, principal, spaceId, model, id, prepared.data, undefined, mutationToken, timestamp, undefined, preparedTaskExpiryTimezone));
   statements.push(...await recurrenceMutationStatements(env, principal, spaceId, model, id, prepared.data, undefined, mutationToken, timestamp, attribution));
   statements.push(changeStatement(
     env,
@@ -927,11 +944,22 @@ export async function planUpdateGenericMutation(
   const mutationToken = changeId();
   const nextVersion = previous.version + 1;
   const storageType = resourceAuditStorageType(principal.type);
+  const expiring = (model.key === "task" && actionKey === "expire") || isTaskExpiryExecutor(principal);
+  if (expiring && (!isTaskExpiryExecutor(principal) || mutationMode !== "action" || actionKey !== "expire" ||
+    model.key !== "task" || previous.data.status !== "pending" || prepared.data.status !== "expired" ||
+    prepared.changedFields.length !== 1 || prepared.changedFields[0] !== "status" ||
+    prepared.fieldChanges.length !== 1 || prepared.fieldChanges[0]?.field !== "status" || prepared.icon !== undefined))
+    throw new ApiError("ACTION_NOT_AVAILABLE", "Task expiry is a bounded platform lifecycle transition", 409);
+  const expiryPredicate = expiring ? ` AND EXISTS(SELECT 1 FROM task_expiry_schedule e
+    JOIN mdl_task t ON t.record_id=e.record_id AND t.space_id=e.space_id
+    JOIN spaces s ON s.id=e.space_id AND s.deleted_at IS NULL
+    WHERE e.record_id=resource_records.id AND e.space_id=resource_records.space_id
+      AND e.pending=1 AND t.status='pending' AND e.expires_at<=?)` : "";
   const statements: D1PreparedStatement[] = [
     env.DB.prepare(`UPDATE resource_records SET
       model_version=?,updated_by_type=?,updated_by_entity_type=?,updated_by_id=?,updated_by_name_snapshot=?,
       version=?,updated_at=?,mutation_token=?,icon_json=CASE WHEN ?=1 THEN ? ELSE icon_json END
-      WHERE id=? AND space_id=? AND model_key=? AND deleted_at IS NULL AND version=?`)
+      WHERE id=? AND space_id=? AND model_key=? AND deleted_at IS NULL AND version=?${expiryPredicate}`)
       .bind(
         model.version,
         storageType,
@@ -947,6 +975,7 @@ export async function planUpdateGenericMutation(
         spaceId,
         model.key,
         expectedVersion,
+        ...(expiring ? [timestamp] : []),
       ),
     typedUpdateStatement(env, model, previous.id, spaceId, prepared.data, mutationToken),
     ...relationStatements(env, previous.id, spaceId, model, prepared.relations, mutationToken),
@@ -964,6 +993,7 @@ export async function planUpdateGenericMutation(
       mutationToken,
     }));
   }
+  statements.push(...await taskExpiryMutationStatements(env, principal, spaceId, model, previous.id, prepared.data, previous, mutationToken, timestamp, actionKey));
   statements.push(...await recurrenceMutationStatements(env, principal, spaceId, model, previous.id, prepared.data, previous, mutationToken, timestamp, attribution, actionKey));
   statements.push(changeStatement(
     env,

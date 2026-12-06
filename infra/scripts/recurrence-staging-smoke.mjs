@@ -14,13 +14,14 @@ export async function runRecurrenceSmoke({ request, allowModel, waitForModelVisi
     await call("/api/v1/model-admin/models", "POST", { compatibility: "initial", definition: {
       definitionVersion: 1, key, display: { singular: "Synthetic recurrence", plural: "Synthetic recurrences" }, access: ["read", "write"],
       fields: { name: { type: "string", required: true }, firstDue: { type: "date", nullable: true }, repeat: { type: "recurrence_rule", nullable: true }, status: { type: "enum", values: ["active", "paused", "ended"], required: true } },
-      defaults: { status: "active" }, capabilities: { recurrence: { ruleField: "repeat", firstDueDateField: "firstDue", statusField: "status", task: { nameField: "name" } } },
+      defaults: { status: "active" }, capabilities: { recurrence: { ruleField: "repeat", firstDueDateField: "firstDue", statusField: "status", targetModel: "task", task: { nameField: "name" } } },
     } }, "admin", 201);
     published = true;
     await allowModel(key);
     await waitForModelVisibility(key);
     const detail = await call(`/api/v1/spaces/${spaceId}/_discovery/models/${key}`);
     assert.equal(detail.capabilityBindings.recurrence.ruleField, "repeat");
+    assert.equal(detail.capabilityBindings.recurrence.targetModel, "task");
     plan = await call(path, "POST", { name: `Synthetic recurrence ${marker}`, firstDue: new Date().toISOString().slice(0, 10), repeat: { mode: "after_completion", interval: { value: 1, unit: "day" } } }, "user", 201);
     let tasks = await tasksForPlan(plan.id);
     assert.equal(tasks.length, 1, "Recurrence enrollment must atomically create one Task");
@@ -28,6 +29,13 @@ export async function runRecurrenceSmoke({ request, allowModel, waitForModelVisi
     const taskPath = id => `/api/v1/spaces/${spaceId}/models/task/records/${id}`;
     const first = await call(taskPath(tasks[0].id));
     assert.equal(first.name, `Synthetic recurrence ${marker}`);
+    const changePath = `/api/v1/spaces/${spaceId}/changes`;
+    const history = await call(`${changePath}?recordId=${first.id}`);
+    const create = history.items.find(change => change.operation === "create");
+    assert.ok(create, "generated Task must have its own Create Change");
+    const evidence = await call(`${changePath}/by-id/${create.id}`);
+    assert.deepEqual(evidence.generationSource, { mechanism: "recurrence", sourceModelKey: key, sourceRecordId: plan.id,
+      sourceRecordVersion: plan.version, occurrenceId: first.recurrenceOccurrenceId, scheduleRevision: 1 });
     const completed = await call(`${taskPath(first.id)}/actions/complete`, "POST", { version: first.version });
     taskVersions.set(first.id, completed.version);
     tasks = await tasksForPlan(plan.id);

@@ -18,7 +18,8 @@ test("Cron dispatches durable Eventing before any potentially slow external or R
   assert.deepEqual(names, [
     { name: "eventing", handler: "dispatchPendingDomainEvents" },
     { name: "external-models", handler: "reconcileExternalModels" },
-    { name: "recurrence", handler: "rollRecurrenceWindow" },
+    { name: "task-expiry", handler: "expireTasks" },
+    { name: "recurrence", handler: "runRecurrenceJobs" },
     { name: "file-cleanup", handler: "cleanupFileUploads" },
   ]);
   assert.match(source, /for \(const \[name, work\] of jobs\)/u);
@@ -40,7 +41,7 @@ test("Cron logs evidence of trigger lateness versus in-handler job duration", ()
 test("per-environment cadence prevents non-due jobs from accessing D1", () => {
   const configuration = JSON.parse(readFileSync(fileURLToPath(new URL("../scheduled-jobs.json", import.meta.url)), "utf8"));
   for (const environment of ["staging","production"]) {
-    assert.deepEqual(configuration[environment], {eventing:1,"external-models":30,recurrence:15,"file-cleanup":60});
+    assert.deepEqual(configuration[environment], {eventing:1,"external-models":30,"task-expiry":15,recurrence:15,"file-cleanup":60});
   }
   assert.match(source, /if \(!scheduledJobDue\(name, env\.ENVIRONMENT, controller\.scheduledTime\)\) continue;/u);
   assert.ok(source.indexOf("if (!scheduledJobDue") < source.indexOf("await work(env)"));

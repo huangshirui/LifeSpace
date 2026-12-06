@@ -2,18 +2,21 @@
   "local": {
     "eventing": 1,
     "external-models": 1,
+    "task-expiry": 1,
     "recurrence": 1,
     "file-cleanup": 1
   },
   "staging": {
     "eventing": 1,
     "external-models": 30,
+    "task-expiry": 15,
     "recurrence": 15,
     "file-cleanup": 60
   },
   "production": {
     "eventing": 1,
     "external-models": 30,
+    "task-expiry": 15,
     "recurrence": 15,
     "file-cleanup": 60
   }

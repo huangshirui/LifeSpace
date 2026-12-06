@@ -325,9 +325,11 @@ A ChangeSet exists only where an explicit atomic multi-change boundary is needed
 
 **Operation Attribution is a current platform capability.** Application / Principal / Actor / Delegation / ChangeSet and `occurredAt` describe who executed a committed Change, under whose Authority, through which Application and when.
 
-Information Provenance is currently **concept only**. LifeSpace does not provide a generic provenance envelope, provenance storage, semantic role, external-source reference type or lineage graph. A business Model may still define ordinary source/report/upstream relations when those are genuine business semantics, but Core does not interpret them as platform Provenance.
+Recurrence adds one narrowly-scoped operation-attribution extension: a platform-generated Task Create Change may retain `generationSource` (mechanism, source Model/Record/version, Occurrence and schedule revision). This is immutable evidence about how that particular mutation was produced, not a generic Information Provenance envelope, source-field semantic role, external-source reference type or lineage graph. Change Detail discloses it only when the caller currently has read access and policy permission for the source Record; otherwise the evidence remains stored but is omitted from the response. It does not replace Principal/Actor/Application attribution or the `generated_from` semantic Relation.
 
-Authority/Delegation/Change must not pre-seed external-source, provenance or federation fields.
+Information Provenance beyond this bounded generation attribution remains **concept only**. LifeSpace does not provide a generic provenance envelope, provenance storage, external-source reference type or lineage graph. A business Model may still define ordinary source/report/upstream relations when those are genuine business semantics, but Core does not interpret them as platform Provenance.
+
+Authority/Delegation/Change must not pre-seed external-source, generic provenance or federation fields.
 
 ## 9. Event evidence boundary
 
