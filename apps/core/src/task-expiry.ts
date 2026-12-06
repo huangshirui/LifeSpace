@@ -46,7 +46,7 @@ export async function taskExpiryMutationStatements(
   recordId: string, data: Record<string, unknown>, previous: GenericResource | undefined,
   mutationToken: string, timestamp: string, actionKey?: string, preparedTimezone?: string,
 ): Promise<D1PreparedStatement[]> {
-  if (actionKey === "expire" || isTaskExpiryExecutor(principal)) {
+  if ((model.key === "task" && actionKey === "expire") || isTaskExpiryExecutor(principal)) {
     if (!isTaskExpiryExecutor(principal) || actionKey !== "expire" || model.key !== "task" ||
       previous?.data.status !== "pending" || data.status !== "expired" ||
       typeof previous.data.expiresOn !== "string" || previous.data.expiresOn !== data.expiresOn)
