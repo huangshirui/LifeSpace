@@ -40,13 +40,13 @@ export function selectCalendarGeneration(input: CalendarGenerationInput): Calend
     : later(cursor, addRecurrenceDays(today, -policy.expireAfterDays));
   const from = later(firstDueDate, unexpiredFrom);
   if (endDate && from > endDate) return { dates: [], cursorDate: from, nextMaterializeDate: null };
-  const nextAt = (candidate: string | null, waitUntilDue: boolean): string | null => {
+  const nextGenerationAt = (candidate: string | null): string | null => {
     if (!candidate || (endDate && candidate > endDate)) return null;
-    return later(tomorrow, waitUntilDue ? candidate : addRecurrenceDays(candidate, -policy.generateAheadDays));
+    return later(tomorrow, addRecurrenceDays(candidate, -policy.generateAheadDays));
   };
-  // A blocked non-accumulating plan sleeps until the next due date (or an
-  // existing future occurrence). Completion/cancel/expiry actions can wake it
-  // earlier through the normal state transition.
+  // A blocked non-accumulating plan keeps a bounded daily wake to detect
+  // completion, expiry or deletion. A known future occurrence occupies the
+  // only future slot, so the worker can sleep until that due date.
   if (!policy.allowAccumulation && pendingCount > 0) {
     const cursorDate = later(from, today);
     // Keep a daily bounded wake while a non-accumulating Task is pending:
@@ -64,7 +64,7 @@ export function selectCalendarGeneration(input: CalendarGenerationInput): Calend
   const eligibleThrough = futureDueDate ? earlier(through, today) : through;
   if (from > eligibleThrough) {
     if (futureDueDate) return { dates: [], cursorDate: from, nextMaterializeDate: !endDate || futureDueDate <= endDate ? futureDueDate : null };
-    return { dates: [], cursorDate: from, nextMaterializeDate: nextAt(nextCalendarOccurrenceDate(rule, firstDueDate, from), false) };
+    return { dates: [], cursorDate: from, nextMaterializeDate: nextGenerationAt(nextCalendarOccurrenceDate(rule, firstDueDate, from)) };
   }
   const limit = Math.min(capacity, policy.allowAccumulation ? capacity : 1);
   const result = calendarOccurrences(rule, firstDueDate, from, eligibleThrough, limit);
@@ -81,7 +81,7 @@ export function selectCalendarGeneration(input: CalendarGenerationInput): Calend
   const nextCandidate = result.nextDate ?? nextCalendarOccurrenceDate(rule, firstDueDate, cursorDate);
   const nextMaterializeDate = remainingEligible
     ? today
-    : future ?? (!policy.allowAccumulation && dates.length > 0 ? tomorrow : nextAt(nextCandidate, false));
+    : future ?? (!policy.allowAccumulation && dates.length > 0 ? tomorrow : nextGenerationAt(nextCandidate));
   return { dates, cursorDate, nextMaterializeDate };
 }
 
