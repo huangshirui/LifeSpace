@@ -72,17 +72,15 @@ export type RecurrencePolicy = {
   allowAccumulation: boolean;
 };
 
-/** Resolve only declared business fields. Omitted bindings retain legacy calendar
- * defaults; explicitly configured models use the new conservative defaults.
+/** Resolve only declared business fields. All models use the same defaults,
+ * including previously published definitions without policy bindings.
  * Completion-based successors are immediate and do not accept calendar policies.
  */
 export function resolveRecurrencePolicy(
   binding: RecurrenceCapabilityDefinition,
   data: Record<string, unknown>,
   rule: RecurrenceRule,
-  legacyLeadDays = 30,
 ): RecurrencePolicy {
-  const explicit = Boolean(binding.targetModel || binding.generateAheadDaysField || binding.expireAfterDaysField || binding.allowAccumulationField);
   const lead = binding.generateAheadDaysField ? data[binding.generateAheadDaysField] : undefined;
   const expiry = binding.expireAfterDaysField ? data[binding.expireAfterDaysField] : undefined;
   const accumulation = binding.allowAccumulationField ? data[binding.allowAccumulationField] : undefined;
@@ -91,11 +89,11 @@ export function resolveRecurrencePolicy(
       throw new ApiError("INVALID_RESOURCE", field + " must be an integer between 0 and " + MAX_RECURRENCE_POLICY_DAYS, 400);
     return value;
   };
-  const generateAheadDays = lead == null ? (rule.mode === "calendar" && !explicit ? legacyLeadDays : 0) : days(lead, "generateAheadDays");
+  const generateAheadDays = lead == null ? 0 : days(lead, "generateAheadDays");
   const expireAfterDays = expiry == null ? null : days(expiry, "expireAfterDays");
   if (accumulation != null && typeof accumulation !== "boolean")
     throw new ApiError("INVALID_RESOURCE", "allowAccumulation must be boolean", 400);
-  const allowAccumulation = accumulation == null ? rule.mode === "calendar" && !explicit : accumulation as boolean;
+  const allowAccumulation = accumulation == null ? false : accumulation as boolean;
   if (rule.mode === "after_completion" && (generateAheadDays !== 0 || expireAfterDays !== null || allowAccumulation))
     throw new ApiError("INVALID_RESOURCE", "Completion-based recurrence cannot use calendar lead, automatic expiry or accumulation", 400);
   return { generateAheadDays, expireAfterDays, allowAccumulation };
