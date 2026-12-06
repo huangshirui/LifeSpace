@@ -46,7 +46,7 @@ const BASELINE_MODELS = [
 ] as const;
 
 const RELEASE_HISTORY = Object.freeze({
-  task: Object.freeze({ previousVersion: 6, previousHash: "1fdfb9eb954382f3509cdca14431a7235cb1a954b8a6d425670a4150c8402837", previousRoute: "tasks", currentVersion: 12, currentCompatibility: "breaking" }),
+  task: Object.freeze({ previousVersion: 6, previousHash: "1fdfb9eb954382f3509cdca14431a7235cb1a954b8a6d425670a4150c8402837", previousRoute: "tasks", currentVersion: 13, currentCompatibility: "breaking" }),
   wish: Object.freeze({ previousVersion: 6, previousHash: "4d34e89df332b9b2c34549699e4210a3166db6eaddabe0ac59de5d4770c206c3", previousRoute: "wishes", currentVersion: 9, currentCompatibility: "breaking" }),
   day_record: Object.freeze({ previousVersion: 3, previousHash: "7793d9959277e45d9af52c6c71820040034f9c84ee487d8f0e6b00320e5c10aa", previousRoute: "day-records", currentVersion: 7, currentCompatibility: "breaking" }),
   event: Object.freeze({ previousVersion: 4, previousHash: "66832c4dae9fd9f99b1f4f49cfdb53e7c91a55512c0b3cf8b8cddaee2111f6c4", previousRoute: "events", currentVersion: 8, currentCompatibility: "breaking" }),
@@ -65,8 +65,20 @@ const HISTORICAL_BASELINE_MODELS = [
   EVENT_MODEL_DEFINITION,
 ] as const;
 
-function withoutTaskExpiry(definition: typeof TASK_MODEL_DEFINITION) {
+function withLegacySkip(definition: typeof TASK_MODEL_DEFINITION) {
   const previous = structuredClone(definition);
+  previous.actions = { ...previous.actions, "skip-occurrence": {
+    access: "write",
+    guards: [
+      { field: "status", op: "neq", value: "expired", errorCode: "TASK_EXPIRED", message: "Expired tasks are no longer actionable" },
+      { field: "recurrenceOccurrenceId", op: "neq", value: null, errorCode: "ACTION_NOT_AVAILABLE", message: "Only generated Tasks have a recurrence occurrence" },
+    ],
+    set: { status: "cancelled", completedAt: null, completedByType: null, completedById: null },
+  }};
+  return previous;
+}
+function withoutTaskExpiry(definition: typeof TASK_MODEL_DEFINITION) {
+  const previous = withLegacySkip(definition);
   delete previous.fields.expiresOn;
   previous.fields.status!.values = previous.fields.status!.values!.filter(value => value !== "expired");
   for (const action of Object.values(previous.actions ?? {}))
@@ -172,6 +184,15 @@ describe("canonical baseline Model Catalog", () => {
     expect(row?.state).toBe("superseded");
     expect(row?.schema_hash).toBe("c60cf0857c9e5026ed50debfea59956989fca30d8aac98e40dc4bdd2e31030a0");
     expect(JSON.parse(row!.definition_json)).toEqual(withoutTaskExpiry(TASK_MODEL_DEFINITION));
+  });
+
+  it("preserves the immutable Task v12 publication while removing skip-occurrence in v13", async () => {
+    const db = (env as unknown as TestEnv).DB;
+    const row = await db.prepare("SELECT state,definition_json,schema_hash FROM model_definitions WHERE model_key='task' AND version=12").first<HistoricalDefinitionRow>();
+    expect(row?.state).toBe("superseded");
+    expect(row?.schema_hash).toBe("75677c58e09aa9c2015c02f898e58855a203e3325c5a097931e73947a310d001");
+    expect(JSON.parse(row!.definition_json)).toEqual(withLegacySkip(TASK_MODEL_DEFINITION));
+    expect(Object.keys(TASK_MODEL_DEFINITION.actions ?? {}).sort()).toEqual(["cancel","complete","reopen"]);
   });
 
   it("preserves Activity v2 and publishes the additive lifecycle", async () => {
