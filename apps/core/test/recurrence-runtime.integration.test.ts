@@ -112,10 +112,10 @@ describe("Metadata-driven Recurrence runtime", () => {
     await executeWorkflowAction(f.bindings, f.fresh(), f.spaceId, f.taskModel, second.record_id, "skip-occurrence", cancelled.version);
     expect(await f.tasks(plan.id)).toHaveLength(3);
   });
-  it("calendar does not wait for completion; endDate bounds tasks; rule edits cancel only future tasks", async () => {
-    const f = await fixture();
+  it("calendar with explicit accumulation does not wait for completion; endDate bounds tasks; rule edits cancel only future tasks", async () => {
+    const f = await fixture(true);
     const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
-    const plan = await createGenericResource(f.bindings, f.fresh(), f.spaceId, f.planModel, { title: "Calendar", firstDue: today, repeat: { mode: "calendar", frequency: "daily", interval: 1 } });
+    const plan = await createGenericResource(f.bindings, f.fresh(), f.spaceId, f.planModel, { title: "Calendar", firstDue: today, repeat: { mode: "calendar", frequency: "daily", interval: 1 }, leadDays: 5, accumulates: true });
     expect(await f.tasks(plan.id)).toHaveLength(2);
     await updateGenericResource(f.bindings, f.fresh(), f.spaceId, f.planModel, plan.id, 1, { repeat: { mode: "calendar", frequency: "daily", interval: 2 } });
     const tasks = await f.tasks(plan.id);
@@ -124,6 +124,28 @@ describe("Metadata-driven Recurrence runtime", () => {
     const bounded = await createGenericResource(f.bindings, f.fresh(), f.spaceId, f.planModel, { title: "End", firstDue: today, end: today, repeat: { mode: "calendar", frequency: "daily", interval: 1 } });
     expect(await f.tasks(bounded.id)).toHaveLength(1);
   });
+  it("uses zero lead and no accumulation for an old model binding; history can be reopened", async () => {
+    const f = await fixture();
+    const today = spaceRecurrenceDate(new Date().toISOString(), "Asia/Shanghai");
+    const plan = await createGenericResource(f.bindings, f.fresh(), f.spaceId, f.planModel, {
+      title: "Default policy", firstDue: today,
+      repeat: { mode: "calendar", frequency: "daily", interval: 1 },
+    });
+    expect(await f.tasks(plan.id)).toHaveLength(1);
+    const [first] = await f.tasks(plan.id);
+    const tomorrow = addRecurrenceDays(today, 1);
+    const future = new Date(Date.parse(tomorrow + "T12:00:00+08:00")).toISOString();
+    await rollRecurrenceWindow(f.bindings, future);
+    expect(await f.tasks(plan.id)).toHaveLength(1);
+    const completed = await executeWorkflowAction(f.bindings, f.fresh(), f.spaceId, f.taskModel, first.record_id, "complete", 1);
+    await rollRecurrenceWindow(f.bindings, future);
+    expect(await f.tasks(plan.id)).toHaveLength(2);
+    await executeWorkflowAction(f.bindings, f.fresh(), f.spaceId, f.taskModel, first.record_id, "reopen", completed.version);
+    expect((await f.tasks(plan.id)).filter(task => task.status === "pending")).toHaveLength(2);
+    await rollRecurrenceWindow(f.bindings, new Date(Date.parse(addRecurrenceDays(today, 2) + "T12:00:00+08:00")).toISOString());
+    expect(await f.tasks(plan.id)).toHaveLength(2);
+  });
+
   it("revisions a generic schedule when policy fields change and snapshots each Task expiry", async () => {
     const f = await fixture(true);
     const today = spaceRecurrenceDate(new Date().toISOString(), "Asia/Shanghai");
@@ -236,6 +258,9 @@ describe("Metadata-driven Recurrence runtime", () => {
     const cost: DatabaseCost = { roundTrips: 0, rowsRead: 0, sql: [] };
     const bindings = { ...b, DB: countingDatabase(f.db, cost) };
     await getRuntimeModel(bindings, f.modelKey); cost.roundTrips = 0; cost.rowsRead = 0; cost.sql = [];
+    const [first] = await f.tasks(plan.id);
+    await executeWorkflowAction(b, f.fresh(), f.spaceId, f.taskModel, first.record_id, "complete", 1);
+    cost.roundTrips = 0; cost.rowsRead = 0; cost.sql = [];
     const tomorrow = new Date(Date.now() + 86400000).toISOString();
     await rollRecurrenceWindow(bindings, tomorrow);
     expect(await f.tasks(plan.id)).toHaveLength(2);
