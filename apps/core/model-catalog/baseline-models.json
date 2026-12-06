@@ -92,10 +92,8 @@
       "expiresOn": {
         "type": "date",
         "title": "Expires On",
-        "description": "Last local date on which a recurring Task remains actionable; set by the platform when generated.",
-        "nullable": true,
-        "readOnly": true,
-        "immutable": true
+        "description": "Last local date on which this Task remains actionable; null means no automatic expiry.",
+        "nullable": true
       }
     },
     "defaults": {
