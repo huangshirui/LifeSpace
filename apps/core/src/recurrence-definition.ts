@@ -34,6 +34,8 @@ export function validateRecurrenceCapability(raw: unknown, fields: Record<string
   const expireAfterDaysField = value.expireAfterDaysField === undefined ? undefined : bind(value, "expireAfterDaysField", ["integer"]);
   const allowAccumulationField = value.allowAccumulationField === undefined ? undefined : bind(value, "allowAccumulationField", ["boolean"]);
   if (value.targetModel !== undefined && value.targetModel !== "task") issue("targetModel", "Only task is supported as a Recurrence target");
+  if (value.targetModel === undefined && (generateAheadDaysField || expireAfterDaysField || allowAccumulationField))
+    issue("targetModel", "Explicit policy bindings must declare targetModel: task; omission is reserved for legacy definitions");
   const rawTask = value.task;
   if (!rawTask || typeof rawTask !== "object" || Array.isArray(rawTask)) { issue("task", "Task bindings required"); return { issues }; }
   const task = rawTask as Record<string, unknown>;
