@@ -38,7 +38,8 @@
         "values": [
           "pending",
           "completed",
-          "cancelled"
+          "cancelled",
+          "expired"
         ]
       },
       "assigneePersonIds": {
@@ -87,6 +88,14 @@
         "readOnly": true,
         "immutable": true,
         "nullable": true
+      },
+      "expiresOn": {
+        "type": "date",
+        "title": "Expires On",
+        "description": "Last local date on which a recurring Task remains actionable; set by the platform when generated.",
+        "nullable": true,
+        "readOnly": true,
+        "immutable": true
       }
     },
     "defaults": {
@@ -123,6 +132,13 @@
           {
             "field": "status",
             "op": "neq",
+            "value": "expired",
+            "errorCode": "TASK_EXPIRED",
+            "message": "Expired tasks are no longer actionable"
+          },
+          {
+            "field": "status",
+            "op": "neq",
             "value": "completed",
             "errorCode": "TASK_ALREADY_COMPLETED",
             "message": "Task is already completed"
@@ -147,6 +163,13 @@
           {
             "field": "status",
             "op": "neq",
+            "value": "expired",
+            "errorCode": "TASK_EXPIRED",
+            "message": "Expired tasks are no longer actionable"
+          },
+          {
+            "field": "status",
+            "op": "neq",
             "value": "cancelled",
             "errorCode": "TASK_ALREADY_CANCELLED",
             "message": "Task is already cancelled"
@@ -165,6 +188,13 @@
           {
             "field": "status",
             "op": "neq",
+            "value": "expired",
+            "errorCode": "TASK_EXPIRED",
+            "message": "Expired tasks are no longer actionable"
+          },
+          {
+            "field": "status",
+            "op": "neq",
             "value": "pending",
             "errorCode": "TASK_ALREADY_PENDING",
             "message": "Task is already pending"
@@ -180,6 +210,13 @@
       "skip-occurrence": {
         "access": "write",
         "guards": [
+          {
+            "field": "status",
+            "op": "neq",
+            "value": "expired",
+            "errorCode": "TASK_EXPIRED",
+            "message": "Expired tasks are no longer actionable"
+          },
           {
             "field": "recurrenceOccurrenceId",
             "op": "neq",

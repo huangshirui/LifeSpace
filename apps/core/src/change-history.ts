@@ -3,6 +3,8 @@ import type { ActorType, Bindings, PrincipalType, Variables } from "./env";
 import { ApiError, success } from "./http";
 import { consumeSingleUseRead, requireModelAccess, type ModelAccessDecision } from "./model-authorization";
 import { getRuntimeModel } from "./model-registry";
+import { getGenericResource, type ChangeGenerationSource } from "./generic-resource";
+import { requireModelPolicy } from "./policy";
 
 type AppEnv = { Bindings: Bindings; Variables: Variables };
 type App = Hono<AppEnv>;
@@ -27,6 +29,7 @@ type ChangeRow = {
   changed_fields_json: string;
   field_changes_json: string | null;
   occurred_at: string;
+  generation_source_json?: string | null;
 };
 
 type ChangeCursor = {
@@ -119,11 +122,11 @@ function validateQuery(params: URLSearchParams): void {
   }
 }
 
-const CHANGE_SELECT = `SELECT
+const CHANGE_FIELDS = `
     id,record_id,space_id,model_key,operation,action_key,version_before,version_after,
     principal_type,principal_id,actor_type,actor_id,application_id,delegation_id,change_set_id,
-    changed_fields_json,field_changes_json,occurred_at
-  FROM resource_changes`;
+    changed_fields_json,field_changes_json,occurred_at`;
+const CHANGE_SELECT = `SELECT ${CHANGE_FIELDS} FROM resource_changes`;
 
 async function authorizeRecord(
   appEnv: Bindings,
@@ -150,7 +153,7 @@ async function authorizeChange(
   if (!/^chg_[A-Za-z0-9_-]+$/u.test(changeId) || changeId.length > 200) {
     throw new ApiError("INVALID_REQUEST", "changeId must be a valid chg_* identifier", 400);
   }
-  const row = await appEnv.DB.prepare(`${CHANGE_SELECT} WHERE id=? AND space_id=? LIMIT 1`)
+  const row = await appEnv.DB.prepare(`SELECT ${CHANGE_FIELDS},generation_source_json FROM resource_changes WHERE id=? AND space_id=? LIMIT 1`)
     .bind(changeId, spaceId)
     .first<ChangeRow>();
   if (!row) throw new ApiError("CHANGE_NOT_FOUND", "Change not found", 404);
@@ -165,6 +168,31 @@ async function authorizeChange(
     { delegationId, recordId: row.record_id },
   );
   return { row, access };
+}
+
+async function authorizedGenerationSource(
+  env: Bindings, principal: Variables["principal"], row: ChangeRow, target: ModelAccessDecision,
+  delegationId?: string,
+): Promise<ChangeGenerationSource | undefined> {
+  if (!row.generation_source_json) return;
+  const source = JSON.parse(row.generation_source_json) as ChangeGenerationSource;
+  const model = await getRuntimeModel(env, source.sourceModelKey);
+  if (!model) return;
+  try {
+    const access = await requireModelAccess(env, principal, row.space_id, model, "read", {
+      delegationId, recordId: source.sourceRecordId,
+    });
+    // This response consumes the target read ticket once. Do not disclose
+    // source evidence that would require consuming a second independent ticket.
+    if (access.authority.singleUseDelegationIds.some(id => !target.authority.singleUseDelegationIds.includes(id))) return;
+    const record = await getGenericResource(env, row.space_id, model, source.sourceRecordId);
+    if (!record) return;
+    await requireModelPolicy(env, access.principal, row.space_id, model, "read", record, undefined, access.policyIdentity);
+    return source;
+  } catch (error) {
+    if (error instanceof ApiError && [401, 403, 404].includes(error.status)) return;
+    throw error;
+  }
 }
 
 function detailDto(row: ChangeRow) {
@@ -270,8 +298,10 @@ export function registerChangeHistoryRoutes(app: App): void {
       context.req.header("x-lifespace-delegation-id"),
     );
     const detail = detailDto(row);
+    const generationSource = await authorizedGenerationSource(context.env, context.get("principal"), row, access,
+      context.req.header("x-lifespace-delegation-id"));
     await consumeSingleUseRead(context.env, access);
-    return context.json(success(detail));
+    return context.json(success({ ...detail, ...(generationSource ? { generationSource } : {}) }));
   });
 
   // Kernel 0.29 compatibility alias. The canonical Change History resource is the

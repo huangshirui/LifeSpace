@@ -545,3 +545,7 @@ Schema 91 adds the indexed content_file_links projection and content_json_entrie
 ## Content final JSON-only persistence (development candidate #677)
 
 Schema 92 removes all three legacy payload columns and legacy synchronization triggers. Canonical value_json is non-null; active File links are projected from the JSON value in the same transaction, with parent-bound validation, existing lifecycle and indexed deletion guard. The schema-91 JSON-only view and conditional audit CAS remain compatible, so no intermediate Worker deployment is required. All historical migrations, immutable contracts and public operation schemas are unchanged. Production schema 86 has no Content Worker dependencies; Staging has deployed the schema-91 bridge. Verify the exact candidate in Staging before first Production release. Pre-bridge Content Worker rollback is incompatible with schema 92; schema-91 Worker rollback remains compatible. No runtime type publication or new kinds in this release.
+
+## Kernel 0.62.0 / Recurrence policy and Change provenance (candidate)
+
+Discovery adds optional field-role bindings and the declared Task target. The exact Create Change detail optionally returns immutable, platform-written `generationSource`; it enforces current source record read authority and does not add the field to collection responses. Task is an independent Model Contract revision with an additive date field, a new response enum value and guarded expired-state transitions, classified as breaking for pinned consumers. See [Recurrence](recurrence.md).

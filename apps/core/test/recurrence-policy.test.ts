@@ -71,6 +71,17 @@ describe("Recurrence calendar generation selection", () => {
     expect(recurrenceExpiresOn("2026-12-06", policy)).toBeNull();
   });
 
+  it("uses the selected weekday for weekly recovery with expiry and no accumulation", () => {
+    const weekly: Extract<RecurrenceRule, { mode: "calendar" }> = {
+      mode: "calendar", frequency: "weekly", interval: 1, weekdays: ["SU"],
+    };
+    const explicit = { generateAheadDays: 0, expireAfterDays: 1, allowAccumulation: false };
+    const generated = select({ rule: weekly, policy: explicit });
+    expect(generated.dates).toEqual(["2026-12-06"]);
+    expect(recurrenceExpiresOn(generated.dates[0]!, explicit)).toBe("2026-12-07");
+    expect(select({ rule: weekly, policy: explicit, today: "2026-12-13", cursorDate: "2026-12-07", pendingCount: 1 }).dates).toEqual([]);
+  });
+
   it("does not materialize beyond the end date, or when batch capacity is exhausted", () => {
     expect(select({ endDate: "2026-12-06" })).toEqual({ dates: ["2026-12-06"], cursorDate: "2026-12-07", nextMaterializeDate: null });
     expect(select({ capacity: 0 }).dates).toEqual([]);

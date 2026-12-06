@@ -9,9 +9,10 @@ function fixture(rollingError?: Error, outboxError?: Error, externalError?: Erro
   const prepare = vi.fn((sql: string) => {
     queries.push(sql);
     const rolling = sql.includes("FROM recurrence_plans");
+    const expiry = sql.includes("FROM recurrence_occurrences o");
     const external = sql.includes("FROM external_models");
     const cleanup = sql.includes("FROM file_upload_sessions") || sql.includes("FROM files WHERE status='deleting'");
-    const error = external ? externalError : rolling ? rollingError : cleanup ? cleanupError : outboxError;
+    const error = external ? externalError : rolling ? rollingError : cleanup ? cleanupError : expiry ? undefined : outboxError;
     const all = async () => {
       if (error) throw error;
       return { results: [] };

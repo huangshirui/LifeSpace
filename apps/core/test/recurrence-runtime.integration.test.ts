@@ -4,14 +4,15 @@ import { describe, expect, it } from "vitest";
 import type { Bindings, Principal } from "../src/env";
 import { getRuntimeModel, publishModelDefinition } from "../src/model-registry";
 import { createGenericResource, deleteGenericResource, getGenericResource, updateGenericResource } from "../src/generic-resource";
+import { addRecurrenceDays, spaceRecurrenceDate } from "../src/recurrence-rule";
 import { executeWorkflowAction } from "../src/workflow";
 import { executeNativeModelBatch } from "../src/native-model-batch";
-import { rollRecurrenceWindow } from "../src/recurrence-runtime";
+import { expireRecurringTasks, rollRecurrenceWindow } from "../src/recurrence-runtime";
 import { countingDatabase, type DatabaseCost } from "./support/counting-database";
 import { createApp } from "../src/app";
 import { runRecurrenceSmoke } from "../../../infra/scripts/recurrence-staging-smoke.mjs";
 
-async function fixture() {
+async function fixture(explicit = false) {
   const db = (env as unknown as { DB: D1Database }).DB;
   const suffix = crypto.randomUUID().replaceAll("-", "");
   const spaceId = `spc_${suffix}`, userId = `usr_${suffix}`, modelKey = `plan_${suffix.slice(0, 8)}`, clientId = `app_${suffix}`;
@@ -27,8 +28,10 @@ async function fixture() {
   ]);
   await publishModelDefinition(bindings, { type: "service", id: "svc_test", clientId: "platform", scopes: ["models:manage"], tokenId: suffix }, {
     definitionVersion: 1, key: modelKey, display: { singular: "Plan", plural: "Plans" }, access: ["read", "write"],
-    fields: { title: { type: "string", required: true }, firstDue: { type: "date", nullable: true }, repeat: { type: "recurrence_rule", nullable: true }, status: { type: "enum", values: ["active", "paused", "ended"], required: true }, end: { type: "date", nullable: true }, who: { type: "person", nullable: true } },
-    defaults: { status: "active" }, capabilities: { recurrence: { ruleField: "repeat", firstDueDateField: "firstDue", statusField: "status", endDateField: "end", task: { nameField: "title", subjectField: "who" } } },
+    fields: { title: { type: "string", required: true }, firstDue: { type: "date", nullable: true }, repeat: { type: "recurrence_rule", nullable: true }, status: { type: "enum", values: ["active", "paused", "ended"], required: true }, end: { type: "date", nullable: true }, who: { type: "person", nullable: true },
+      ...(explicit ? { leadDays: { type: "integer", nullable: true }, expiryDays: { type: "integer", nullable: true }, accumulates: { type: "boolean", nullable: true } } : {}) },
+    defaults: { status: "active" }, capabilities: { recurrence: { ruleField: "repeat", firstDueDateField: "firstDue", statusField: "status", endDateField: "end",
+      ...(explicit ? { targetModel: "task", generateAheadDaysField: "leadDays", expireAfterDaysField: "expiryDays", allowAccumulationField: "accumulates" } : {}), task: { nameField: "title", subjectField: "who" } } },
   }, "initial");
   const planModel = (await getRuntimeModel(bindings, modelKey))!, taskModel = (await getRuntimeModel(bindings, "task"))!;
   const fresh = () => ({ ...principal, tokenId: crypto.randomUUID() });
@@ -121,6 +124,24 @@ describe("Metadata-driven Recurrence runtime", () => {
     const bounded = await createGenericResource(f.bindings, f.fresh(), f.spaceId, f.planModel, { title: "End", firstDue: today, end: today, repeat: { mode: "calendar", frequency: "daily", interval: 1 } });
     expect(await f.tasks(bounded.id)).toHaveLength(1);
   });
+  it("expires a pending Task at the next Shanghai midnight while its generic Plan is paused", async () => {
+    const f = await fixture(true);
+    const today = spaceRecurrenceDate(new Date().toISOString(), "Asia/Shanghai");
+    const plan = await createGenericResource(f.bindings, f.fresh(), f.spaceId, f.planModel,
+      { title: "Daily", firstDue: today, repeat: { mode: "calendar", frequency: "daily", interval: 1 }, expiryDays: 0 });
+    const [task] = await f.tasks(plan.id);
+    expect(task.expiresOn).toBe(today);
+    const cutoff = new Date(Date.parse(addRecurrenceDays(today, 1) + "T00:00:00+08:00"));
+    await updateGenericResource(f.bindings, f.fresh(), f.spaceId, f.planModel, plan.id, 1, { status: "paused" });
+    expect(await expireRecurringTasks(f.bindings, new Date(+cutoff - 1).toISOString())).toBe(0);
+    expect(await expireRecurringTasks(f.bindings, cutoff.toISOString())).toBe(1);
+    expect(await expireRecurringTasks(f.bindings, cutoff.toISOString())).toBe(0);
+    expect((await f.tasks(plan.id))[0]).toMatchObject({ status: "expired", outcome: "expired" });
+    const change = await f.db.prepare("SELECT action_key,actor_id FROM resource_changes WHERE record_id=? AND operation='action'").bind(task.record_id).first();
+    expect(change).toMatchObject({ action_key: "expire", actor_id: "svc_lifespace_recurrence" });
+    await expect(executeWorkflowAction(f.bindings, f.fresh(), f.spaceId, f.taskModel, task.record_id, "complete", 2)).rejects.toThrow("Expired");
+  });
+
   it("20-plan batch stays bounded and current authority revocation blocks rolling generation", async () => {
     const f = await fixture(); const cost: DatabaseCost = { roundTrips: 0, rowsRead: 0, sql: [] };
     const bindings = { ...f.bindings, DB: countingDatabase(f.db, cost) };
@@ -275,6 +296,22 @@ describe("Metadata-driven Recurrence runtime", () => {
       cleanupAccess: async (key: string) => { await f.db.prepare("DELETE FROM application_model_access WHERE application_id=? AND model_key=?").bind(f.principal.clientId, key).run(); },
     });
     expect(result.completionSuccessor).toBe(true);
+    const plan = await createGenericResource(f.bindings, f.fresh(), f.spaceId, f.planModel,
+      { title: "Provenance", firstDue: "2026-11-01", repeat: completion });
+    const [task] = await f.tasks(plan.id);
+    const change = await f.db.prepare("SELECT id FROM resource_changes WHERE record_id=? AND operation='create'")
+      .bind(task.record_id).first<{id: string}>();
+    const history = async () => app.request(`http://test/api/v1/spaces/${f.spaceId}/changes/by-id/${change!.id}`,
+      { headers: { authorization: `Bearer ${await token(false)}` } }, f.bindings);
+    await updateGenericResource(f.bindings, f.fresh(), f.spaceId, f.planModel, plan.id, 1, { title: "Renamed" });
+    const allowed = await history();
+    expect(allowed.status).toBe(200);
+    expect((await allowed.json<any>()).data.generationSource).toMatchObject({ sourceRecordId: plan.id, sourceRecordVersion: 1 });
+    await f.db.prepare("DELETE FROM application_model_access WHERE application_id=? AND model_key=?")
+      .bind(f.principal.clientId, f.modelKey).run();
+    const limited = await history();
+    expect(limited.status).toBe(200);
+    expect((await limited.json<any>()).data).not.toHaveProperty("generationSource");
   });
 
 });

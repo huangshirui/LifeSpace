@@ -46,7 +46,7 @@ const BASELINE_MODELS = [
 ] as const;
 
 const RELEASE_HISTORY = Object.freeze({
-  task: Object.freeze({ previousVersion: 6, previousHash: "1fdfb9eb954382f3509cdca14431a7235cb1a954b8a6d425670a4150c8402837", previousRoute: "tasks", currentVersion: 11, currentCompatibility: "compatible" }),
+  task: Object.freeze({ previousVersion: 6, previousHash: "1fdfb9eb954382f3509cdca14431a7235cb1a954b8a6d425670a4150c8402837", previousRoute: "tasks", currentVersion: 12, currentCompatibility: "breaking" }),
   wish: Object.freeze({ previousVersion: 6, previousHash: "4d34e89df332b9b2c34549699e4210a3166db6eaddabe0ac59de5d4770c206c3", previousRoute: "wishes", currentVersion: 9, currentCompatibility: "breaking" }),
   day_record: Object.freeze({ previousVersion: 3, previousHash: "7793d9959277e45d9af52c6c71820040034f9c84ee487d8f0e6b00320e5c10aa", previousRoute: "day-records", currentVersion: 7, currentCompatibility: "breaking" }),
   event: Object.freeze({ previousVersion: 4, previousHash: "66832c4dae9fd9f99b1f4f49cfdb53e7c91a55512c0b3cf8b8cddaee2111f6c4", previousRoute: "events", currentVersion: 8, currentCompatibility: "breaking" }),
@@ -64,6 +64,15 @@ const HISTORICAL_BASELINE_MODELS = [
   DAY_RECORD_MODEL_DEFINITION,
   EVENT_MODEL_DEFINITION,
 ] as const;
+
+function withoutTaskExpiry(definition: typeof TASK_MODEL_DEFINITION) {
+  const previous = structuredClone(definition);
+  delete previous.fields.expiresOn;
+  previous.fields.status!.values = previous.fields.status!.values!.filter(value => value !== "expired");
+  for (const action of Object.values(previous.actions ?? {}))
+    action.guards = action.guards?.filter(guard => guard.errorCode !== "TASK_EXPIRED");
+  return previous;
+}
 
 describe("canonical baseline Model Catalog", () => {
   it("matches the published Registry produced by a fresh migration chain", async () => {
@@ -114,7 +123,7 @@ describe("canonical baseline Model Catalog", () => {
         "SELECT state,definition_json FROM model_definitions WHERE model_key=? AND version=?",
       ).bind(canonical.key, labelVersion - 1).first<{ state: string; definition_json: string }>();
       expect(historical?.state).toBe("superseded");
-      const withoutLabel = structuredClone(canonical);
+      const withoutLabel = canonical.key === "task" ? withoutTaskExpiry(canonical) : structuredClone(canonical);
       delete withoutLabel.referenceLabel;
       if (canonical.key === "task") withoutLabel.query!.filterable = withoutLabel.query!.filterable!.filter(field => field !== "subject");
       expect(JSON.parse(historical!.definition_json)).toEqual(withoutLabel);
@@ -150,10 +159,19 @@ describe("canonical baseline Model Catalog", () => {
     expect(previous?.state).toBe("superseded");
     expect(previous?.compatibility).toBe("breaking");
     expect(previous?.schema_hash).toBe("c1aac009972a2c5676f07ce9df610bb089569abb7c0792ead3cca4c35bb293d4");
-    const prior = structuredClone(TASK_MODEL_DEFINITION);
+    const prior = withoutTaskExpiry(TASK_MODEL_DEFINITION);
     prior.query!.filterable = prior.query!.filterable!.filter(field => field !== "subject");
     expect(JSON.parse(previous!.definition_json)).toEqual(prior);
     expect(TASK_MODEL_DEFINITION.query!.filterable).toContain("subject");
+  });
+
+  it("preserves the immutable Task v11 contract before publishing expiry", async () => {
+    const db = (env as unknown as TestEnv).DB;
+    const row = await db.prepare("SELECT state,definition_json,schema_hash FROM model_definitions WHERE model_key='task' AND version=11")
+      .first<HistoricalDefinitionRow>();
+    expect(row?.state).toBe("superseded");
+    expect(row?.schema_hash).toBe("c60cf0857c9e5026ed50debfea59956989fca30d8aac98e40dc4bdd2e31030a0");
+    expect(JSON.parse(row!.definition_json)).toEqual(withoutTaskExpiry(TASK_MODEL_DEFINITION));
   });
 
   it("preserves Activity v2 and publishes the additive lifecycle", async () => {

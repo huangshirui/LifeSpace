@@ -10,14 +10,14 @@ import { collectRelationProjections, collectFileProjections, planCreateGenericMu
 import { addRecurrenceDays, addRecurrenceInterval, spaceRecurrenceDate, type RecurrenceRule } from "./recurrence-rule";
 import { parseEntityRef } from "./entity-ref";
 import { resolveRecurrencePolicy } from "./recurrence-definition";
-import { selectCalendarGeneration } from "./recurrence-policy";
+import { recurrenceExpiresOn, selectCalendarGeneration } from "./recurrence-policy";
 
 type State = {
   plan_record_id: string; space_id: string; model_key: string; revision: number; config_json: string; version: number;
   principal_type: Principal["type"]; principal_id: string; application_id: string; scopes_json: string;
   next_materialize_date: string | null; cursor_date: string | null; current_occurrence_id: string | null; anchor_date: string | null; stopped: number;
 };
-type Occurrence = { id: string; plan_record_id: string; revision: number; due_date: string; task_record_id: string; predecessor_id: string | null; outcome: string; anchor_date: string | null };
+type Occurrence = { id: string; plan_record_id: string; revision: number; due_date: string; task_record_id: string; predecessor_id: string | null; outcome: string; anchor_date: string | null; expires_at?: string | null };
 type Entry = { model: PublishedModel; recordId?: string; data: Record<string, unknown>; previous?: GenericResource; attribution?: MutationAttribution; actionKey?: string };
 type Prepared = { reservedCompletionSlots: number; generatedChangeSets: Map<string, string>; errors: Map<string, ApiError>; enrolmentByRecord: Map<string, ModelAccessDecision[]>; remaining: number; validatedRefs: Set<string>; states: Map<string, State>; occurrences: Map<string, Occurrence>; resources: Map<string, GenericResource>; models: Map<string, PublishedModel>; timezone: string; task: PublishedModel; decisions: Map<string, ModelAccessDecision>; enrolment: ModelAccessDecision[] };
 // Request-owned Principal objects are never shared across requests/cron invocations.
@@ -70,7 +70,7 @@ export async function prepareRecurrenceMutations(env: Bindings, principal: Princ
   ]);
   const timezone = (results[0]?.results[0] as { timezone: string } | undefined)?.timezone;
   if (!timezone) throw new ApiError("SPACE_NOT_FOUND", "Space unavailable", 404);
-  const states = new Map((preloadedStates ?? results[1]!.results as unknown as State[]).map(s => [s.plan_record_id, s]));
+  const states = new Map((preloadedStates?.length ? preloadedStates : results[1]!.results as unknown as State[]).map(s => [s.plan_record_id, s]));
   const occurrences = new Map((results[2]!.results as unknown as Occurrence[]).map(o => [o.id, o]));
   const models = new Map<string, PublishedModel>([[task.key, task], ...active.map(e => [e.model.key, e.model] as const)]);
   for (const state of states.values()) if (!models.has(state.model_key)) {
@@ -181,9 +181,17 @@ async function generate(env: Bindings, prepared: Prepared, state: State, plan: G
   const planDecision = prepared.decisions.get(rootKey(root, state.space_id, model.key));
   if (!taskDecision || !planDecision) throw new ApiError("RECURRENCE_AUTHORITY_UNAVAILABLE", "Current enrolled Plan/Task authority is unavailable", 403);
   await requireModelPolicy(env, internal(root), state.space_id, model, "update", plan, undefined, { ...planDecision.policyIdentity, actorPersonId: null });
+  const rule = plan.data[b.ruleField] as RecurrenceRule;
+  const policy = resolveRecurrencePolicy(b, plan.data, rule, windowDays(env));
   const mutations = dates.map(date => {
     const occurrenceId = id("rco");
     const data: Record<string, unknown> = { name: plan.data[b.task.nameField], dueDate: date, recurrenceOccurrenceId: occurrenceId };
+    const expiresOn = recurrenceExpiresOn(date, policy);
+    if (expiresOn && !prepared.task.definition.fields.expiresOn) throw new ApiError("RECURRENCE_DEPENDENCY_UNAVAILABLE", "Task expiry is unavailable", 409);
+    const expiresAt = expiresOn ? localDateWindowToInstantRange({
+      dateStart: expiresOn, dateEndExclusive: addRecurrenceDays(expiresOn, 1), timezone: prepared.timezone,
+    }).endExclusive : null;
+    if (expiresOn) data.expiresOn = expiresOn;
     if (b.task.descriptionField) data.description = plan.data[b.task.descriptionField] ?? null;
     if (b.task.subjectField && plan.data[b.task.subjectField] != null) {
       const field = model.definition.fields[b.task.subjectField]!;
@@ -194,7 +202,7 @@ async function generate(env: Bindings, prepared: Prepared, state: State, plan: G
       const value = plan.data[b.task.assigneePersonField];
       data.assigneePersonIds = value == null ? [] : Array.isArray(value) ? value : [value];
     }
-    return { occurrenceId, date, prepared: prepareCreateGenericMutation(prepared.task, data, true) };
+    return { occurrenceId, date, expiresAt, prepared: prepareCreateGenericMutation(prepared.task, data, true) };
   });
   const errors = await validateRelationProjectionGroups(env, state.space_id, mutations.map(m => m.prepared.relations.filter(r => !prepared.validatedRefs.has(JSON.stringify([r.targetType, r.targetId, r.targetModelKey])))));
   for (const error of errors) if (error) throw error;
@@ -218,12 +226,12 @@ async function generate(env: Bindings, prepared: Prepared, state: State, plan: G
     const relationId = id("rel");
     statements.push(env.DB.prepare(`INSERT INTO semantic_relations(id,space_id,source_model_key,source_record_id,predicate,target_model_key,target_record_id,created_at) VALUES(?,?,'task',?,'generated_from',?,?,?)`).bind(relationId, state.space_id, taskPlan.resource!.id, model.key, plan.id, timestamp));
     statements.push(env.DB.prepare(`INSERT INTO semantic_relation_changes(id,relation_id,space_id,source_model_key,source_record_id,predicate,target_model_key,target_record_id,operation,principal_type,principal_id,actor_type,actor_id,application_id,source_resource_change_id,change_set_id,occurred_at) VALUES(?,?,?,'task',?,'generated_from',?,?,'create',?,?,'service','svc_lifespace_recurrence',?,?,?,?)`).bind(id("chg"), relationId, state.space_id, taskPlan.resource!.id, model.key, plan.id, root.type, root.id, root.clientId, taskPlan.changeId, changeSetId, timestamp));
-    statements.push(env.DB.prepare(`INSERT INTO recurrence_occurrences(id,plan_record_id,revision,identity,due_date,task_record_id,predecessor_id,outcome) VALUES(?,?,?,?,?,?,?,'active')`).bind(mutation.occurrenceId, plan.id, state.revision, predecessor ?? mutation.date, mutation.date, taskPlan.resource!.id, predecessor ?? null));
+    statements.push(env.DB.prepare(`INSERT INTO recurrence_occurrences(id,plan_record_id,revision,identity,due_date,task_record_id,predecessor_id,outcome,expires_at,expiry_next_attempt_at) VALUES(?,?,?,?,?,?,?,'active',?,?)`).bind(mutation.occurrenceId, plan.id, state.revision, predecessor ?? mutation.date, mutation.date, taskPlan.resource!.id, predecessor ?? null, mutation.expiresAt, mutation.expiresAt));
     const task = taskPlan.resource!;
     prepared.resources.set(task.id, task);
     prepared.occurrences.set(mutation.occurrenceId, { id: mutation.occurrenceId, plan_record_id: plan.id,
       revision: state.revision, due_date: mutation.date, task_record_id: task.id,
-      predecessor_id: predecessor ?? null, outcome: "active", anchor_date: null });
+      predecessor_id: predecessor ?? null, outcome: "active", anchor_date: null, expires_at: mutation.expiresAt });
     if ((plan.data[b.ruleField] as RecurrenceRule).mode === "after_completion") state.current_occurrence_id = mutation.occurrenceId;
   }
   prepared.remaining -= dates.length;
@@ -267,10 +275,14 @@ async function materialize(env: Bindings, prepared: Prepared, state: State, plan
 
 /** Appended INSIDE the Generic Runtime mutation transaction, including Batch. */
 export async function recurrenceMutationStatements(env: Bindings, principal: Principal, spaceId: string, model: PublishedModel, recordId: string, data: Record<string, unknown>, previous: GenericResource | undefined, mutationToken: string, timestamp: string, attribution: MutationAttribution = {}, actionKey?: string): Promise<D1PreparedStatement[]> {
+  if (actionKey === "expire" && model.key === "task") {
+    if (!isRecurrenceExecutor(principal)) throw new ApiError("ACTION_NOT_AVAILABLE", "Task expiry is platform-owned", 409);
+    return guard(env, recordId, mutationToken);
+  }
   if (isRecurrenceExecutor(principal) && actionKey === "recurrence-rule-replaced") return guard(env, recordId, mutationToken);
   const binding = model.definition.capabilities?.recurrence;
   if (binding && data[binding.ruleField] == null && previous?.data[binding.ruleField] == null) return [];
-  if (!model.definition.capabilities?.recurrence && (!data.recurrenceOccurrenceId || !previous || !["complete", "cancel", "skip-occurrence"].includes(actionKey ?? ""))) return [];
+  if (!model.definition.capabilities?.recurrence && (!data.recurrenceOccurrenceId || !previous || !["complete", "cancel", "skip-occurrence", "reopen"].includes(actionKey ?? ""))) return [];
   let prepared = preparedRequests.get(principal);
   if (!prepared) { await prepareRecurrenceMutations(env, principal, spaceId, [{ model, recordId, data, previous, attribution, actionKey }]); prepared = preparedRequests.get(principal)!; }
   if (prepared.errors.has(recordId)) throw prepared.errors.get(recordId)!;
@@ -314,7 +326,7 @@ export async function recurrenceMutationStatements(env: Bindings, principal: Pri
     prepared.states.set(recordId, state);
     return statements;
   }
-  if (!previous || !["complete", "cancel", "skip-occurrence"].includes(actionKey ?? "")) return [];
+  if (!previous || !["complete", "cancel", "skip-occurrence", "reopen"].includes(actionKey ?? "")) return [];
   if (actionKey === "skip-occurrence" && previous.data.status === "completed") throw new ApiError("ACTION_NOT_AVAILABLE", "A completed occurrence cannot be skipped", 409);
   prepared.resources.set(recordId, { ...previous, data, version: previous.version + 1, updatedAt: timestamp });
   const occurrence = prepared.occurrences.get(String(data.recurrenceOccurrenceId));
@@ -324,6 +336,24 @@ export async function recurrenceMutationStatements(env: Bindings, principal: Pri
   // Reopened historical Tasks never regain the current cursor.
   const state = { ...old, version: old.version + 1 };
   const plan = prepared.resources.get(state.plan_record_id);
+  if (occurrence.expires_at && occurrence.expires_at <= timestamp)
+    throw new ApiError("TASK_EXPIRED", "Expired tasks are no longer actionable", 409);
+  if (actionKey === "reopen") {
+    const binding = plan ? prepared.models.get(plan.modelKey)?.definition.capabilities?.recurrence : undefined;
+    const rule = binding && plan ? plan.data[binding.ruleField] as RecurrenceRule | null : null;
+    // Completion history must never regain the cursor. Before an expiry
+    // deadline, however, reopening a calendar Task restores its own outcome.
+    if (binding && plan && rule?.mode === "calendar") {
+      if (!resolveRecurrencePolicy(binding, plan.data, rule, windowDays(env)).allowAccumulation &&
+        [...prepared.occurrences.values()].some(o => o.id !== occurrence.id && o.plan_record_id === plan.id &&
+          prepared.resources.get(o.task_record_id)?.data.status === "pending")) {
+        throw new ApiError("ACTION_NOT_AVAILABLE", "Another occurrence is already pending", 409);
+      }
+      statements.push(env.DB.prepare("UPDATE recurrence_occurrences SET outcome='active',anchor_date=NULL,expiry_next_attempt_at=expires_at WHERE id=?").bind(occurrence.id));
+      statements.push(...stateWrite(env, state, old.version, prepared.timezone));
+    }
+    return statements;
+  }
   const outcome = actionKey === "complete" ? "completed" : actionKey === "skip-occurrence" ? "skipped" : "cancelled";
   const anchor = actionKey === "complete" ? spaceRecurrenceDate(String(data.completedAt), prepared.timezone) : spaceRecurrenceDate(timestamp, prepared.timezone);
   statements.push(env.DB.prepare("UPDATE recurrence_occurrences SET outcome=?,anchor_date=? WHERE id=?").bind(outcome, anchor, occurrence.id));
@@ -386,4 +416,75 @@ export async function rollRecurrenceWindow(env: Bindings, timestamp = new Date()
     if (remaining === 0) break;
   }
   return generated;
+}
+
+/** Expiry has its own indexed queue: pausing/removing a rule does not remove a
+ * Task's recorded deadline. Only the existing enrolled authority can execute it. */
+export async function expireRecurringTasks(env: Bindings, timestamp = new Date().toISOString()): Promise<number> {
+  type Expiry = Occurrence & { expires_at: string; expiry_next_attempt_at: string; space_id: string };
+  const rows = await env.DB.prepare(`WITH due AS (
+    SELECT o.*,p.space_id FROM recurrence_occurrences o
+    JOIN recurrence_plans p ON p.plan_record_id=o.plan_record_id
+    WHERE o.outcome='active' AND o.expiry_next_attempt_at IS NOT NULL AND o.expiry_next_attempt_at<=?
+    ORDER BY o.expiry_next_attempt_at,o.id LIMIT 20
+  ) SELECT * FROM due WHERE space_id=(SELECT space_id FROM due LIMIT 1)`).bind(timestamp).all<Expiry>();
+  if (!rows.results.length) return 0;
+  const spaceId = rows.results[0]!.space_id;
+  const taskModel = await getRuntimeModel(env, "task");
+  if (!taskModel?.definition.fields.expiresOn) throw new ApiError("RECURRENCE_DEPENDENCY_UNAVAILABLE", "Task expiry is unavailable", 409);
+  const principal: Principal = { type: "service", id: "svc_lifespace_recurrence", clientId: "internal", scopes: [], tokenId: id("run") };
+  await prepareRecurrenceMutations(env, principal, spaceId, rows.results.map(o => ({
+    model: taskModel, recordId: o.task_record_id, data: { recurrenceOccurrenceId: o.id },
+  })), []);
+  const prepared = preparedRequests.get(principal)!;
+  let count = 0;
+  const statements: D1PreparedStatement[] = [];
+  for (const o of rows.results) {
+    const state = prepared.states.get(o.plan_record_id);
+    const task = prepared.resources.get(o.task_record_id);
+    if (!task || task.data.status !== "pending") {
+      // Recheck at commit so a concurrent reopen cannot lose its expiry job.
+      statements.push(env.DB.prepare(`UPDATE recurrence_occurrences SET expiry_next_attempt_at=NULL
+        WHERE id=? AND outcome='active' AND expiry_next_attempt_at=?
+          AND EXISTS(SELECT 1 FROM resource_records r LEFT JOIN mdl_task t ON t.record_id=r.id
+            WHERE r.id=? AND (r.deleted_at IS NOT NULL OR t.status<>'pending'))`).bind(o.id, o.expiry_next_attempt_at, o.task_record_id));
+      continue;
+    }
+    const root = state ? stateRoot(state) : undefined;
+    const planDecision = state && root ? prepared.decisions.get(rootKey(root, spaceId, state.model_key)) : undefined;
+    const taskDecision = root ? prepared.decisions.get(rootKey(root, spaceId, taskModel.key)) : undefined;
+    const retry = () => env.DB.prepare(`UPDATE recurrence_occurrences SET expiry_next_attempt_at=?
+      WHERE id=? AND outcome='active' AND expiry_next_attempt_at=?`).bind(
+        new Date(Date.parse(timestamp) + 86_400_000).toISOString(), o.id, o.expiry_next_attempt_at);
+    if (!state || !root || !planDecision || !taskDecision) { statements.push(retry()); continue; }
+    const executor = internal(root);
+    const next = prepareUpdateGenericMutation(taskModel, { status: "expired" }, task, "action");
+    try {
+      await requireModelPolicy(env, executor, spaceId, taskModel, "update", task, next.data, { ...taskDecision.policyIdentity, actorPersonId: null });
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.code !== "POLICY_DENIED") throw error;
+      statements.push(retry()); continue;
+    }
+    const mutation = await planUpdateGenericMutation(env, executor, spaceId, taskModel, task, task.version, next, "action",
+      undefined, "expire", {}, timestamp);
+    const token = id("rgd");
+    statements.push(env.DB.prepare(`INSERT INTO recurrence_generation_guards(token,space_id,model_key,principal_type,principal_id,application_id)
+      VALUES(?,?,?,?,?,?)`).bind(token, spaceId, state.model_key, root.type, root.id, root.clientId),
+      env.DB.prepare("DELETE FROM recurrence_generation_guards WHERE token=?").bind(token),
+      env.DB.prepare("INSERT INTO recurrence_state_guards(plan_record_id,expected_version) VALUES(?,?)").bind(state.plan_record_id, state.version),
+      env.DB.prepare("DELETE FROM recurrence_state_guards WHERE plan_record_id=?").bind(state.plan_record_id),
+      ...mutation.statements,
+      env.DB.prepare("UPDATE recurrence_occurrences SET outcome='expired',expiry_next_attempt_at=NULL WHERE id=? AND outcome='active'").bind(o.id));
+    count++;
+  }
+  if (statements.length) await env.DB.batch(statements);
+  return count;
+}
+
+export async function runRecurrenceJobs(env: Bindings): Promise<void> {
+  const errors: unknown[] = [];
+  try { await expireRecurringTasks(env); } catch (error) { errors.push(error); }
+  try { await rollRecurrenceWindow(env); } catch (error) { errors.push(error); }
+  if (errors.length === 1) throw errors[0];
+  if (errors.length) throw new AggregateError(errors, "Recurrence scheduled work failed");
 }
