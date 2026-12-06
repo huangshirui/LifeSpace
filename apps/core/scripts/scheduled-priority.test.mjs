@@ -18,7 +18,7 @@ test("Cron dispatches durable Eventing before any potentially slow external or R
   assert.deepEqual(names, [
     { name: "eventing", handler: "dispatchPendingDomainEvents" },
     { name: "external-models", handler: "reconcileExternalModels" },
-    { name: "recurrence", handler: "rollRecurrenceWindow" },
+    { name: "recurrence", handler: "runRecurrenceJobs" },
     { name: "file-cleanup", handler: "cleanupFileUploads" },
   ]);
   assert.match(source, /for \(const \[name, work\] of jobs\)/u);
