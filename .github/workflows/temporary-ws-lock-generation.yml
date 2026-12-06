@@ -3,10 +3,13 @@ on:
   push:
     branches:
       - fix/ws-cve-2026-140009
+  pull_request:
+    branches: [main]
 permissions:
   contents: read
 jobs:
   lock:
+    if: github.ref == 'refs/heads/fix/ws-cve-2026-140009' || github.head_ref == 'fix/ws-cve-2026-140009'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
