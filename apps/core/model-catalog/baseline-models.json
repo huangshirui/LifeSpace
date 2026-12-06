@@ -204,31 +204,6 @@
           "completedByType": null,
           "completedById": null
         }
-      },
-      "skip-occurrence": {
-        "access": "write",
-        "guards": [
-          {
-            "field": "status",
-            "op": "neq",
-            "value": "expired",
-            "errorCode": "TASK_EXPIRED",
-            "message": "Expired tasks are no longer actionable"
-          },
-          {
-            "field": "recurrenceOccurrenceId",
-            "op": "neq",
-            "value": null,
-            "errorCode": "ACTION_NOT_AVAILABLE",
-            "message": "Only generated Tasks have a recurrence occurrence"
-          }
-        ],
-        "set": {
-          "status": "cancelled",
-          "completedAt": null,
-          "completedByType": null,
-          "completedById": null
-        }
       }
     },
     "semanticRelations": {
