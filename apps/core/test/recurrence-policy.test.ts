@@ -62,6 +62,22 @@ describe("Recurrence calendar generation selection", () => {
     expect(select({ cursorDate: "2026-12-01", pendingCount: 1, policy: { ...policy, allowAccumulation: false } })).toEqual({ dates: [], cursorDate: "2026-12-06", nextMaterializeDate: "2026-12-07" });
     expect(select({ cursorDate: "2026-12-06", policy: { ...policy, allowAccumulation: false } }).dates).toEqual(["2026-12-06"]);
   });
+  it("does not recover already-expired periods after a scheduler outage", () => {
+    const sameDayExpiry = { generateAheadDays: 0, expireAfterDays: 0, allowAccumulation: false };
+    expect(select({ cursorDate: "2026-12-01", policy: sameDayExpiry })).toEqual({
+      dates: ["2026-12-06"], cursorDate: "2026-12-07", nextMaterializeDate: "2026-12-07",
+    });
+    const shortGrace = { generateAheadDays: 30, expireAfterDays: 3, allowAccumulation: true };
+    expect(select({ cursorDate: "2026-12-01", policy: shortGrace })).toEqual({
+      dates: ["2026-12-03", "2026-12-04", "2026-12-05", "2026-12-06", "2026-12-07"],
+      cursorDate: "2026-12-08", nextMaterializeDate: "2026-12-07",
+    });
+  });
+
+  it("waits for an already-generated future occurrence when a non-accumulating Task is pending", () => {
+    const nonAccumulating = { generateAheadDays: 30, expireAfterDays: null, allowAccumulation: false };
+    expect(select({ pendingCount: 1, futureDueDate: "2026-12-10", policy: nonAccumulating }).nextMaterializeDate).toBe("2026-12-10");
+  });
 
   it("generates only today's occurrence with zero lead, with inclusive expiry", () => {
     const dailyPolicy = { generateAheadDays: 0, expireAfterDays: 0, allowAccumulation: false };
