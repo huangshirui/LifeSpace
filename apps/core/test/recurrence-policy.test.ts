@@ -100,6 +100,22 @@ describe("Recurrence calendar generation selection", () => {
     expect(select({ rule: weekly, policy: explicit, today: "2026-12-13", cursorDate: "2026-12-07", pendingCount: 1 }).dates).toEqual([]);
   });
 
+  it("schedules the next eligible monthly/yearly generation date instead of polling daily", () => {
+    const monthly: Extract<RecurrenceRule, { mode: "calendar" }> = {
+      mode: "calendar", frequency: "monthly", interval: 1, monthDays: [5],
+    };
+    const yearly: Extract<RecurrenceRule, { mode: "calendar" }> = {
+      mode: "calendar", frequency: "yearly", interval: 1, dates: [{ month: 1, day: 15 }],
+    };
+    const noLead = { generateAheadDays: 0, expireAfterDays: null, allowAccumulation: true };
+    expect(select({ rule: monthly, firstDueDate: "2026-11-05", cursorDate: "2026-12-06", policy: noLead }))
+      .toMatchObject({ dates: [], nextMaterializeDate: "2027-01-05" });
+    expect(select({ rule: yearly, firstDueDate: "2026-01-15", policy: noLead }))
+      .toMatchObject({ dates: [], nextMaterializeDate: "2027-01-15" });
+    expect(select({ rule: yearly, firstDueDate: "2026-01-15", policy: { ...noLead, generateAheadDays: 30 } }))
+      .toMatchObject({ dates: [], nextMaterializeDate: "2026-12-16" });
+  });
+
   it("does not materialize beyond the end date, or when batch capacity is exhausted", () => {
     expect(select({ endDate: "2026-12-06" })).toEqual({ dates: ["2026-12-06"], cursorDate: "2026-12-07", nextMaterializeDate: null });
     expect(select({ capacity: 0 }).dates).toEqual([]);
