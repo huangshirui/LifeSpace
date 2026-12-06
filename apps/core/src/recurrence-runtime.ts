@@ -34,7 +34,6 @@ function config(model: PublishedModel, data: Record<string, unknown>): string {
   const explicit = Boolean(b.targetModel || b.generateAheadDaysField || b.expireAfterDaysField || b.allowAccumulationField);
   if (!explicit) return JSON.stringify(base);
   return JSON.stringify([...base, {
-    endDate: b.endDateField ? data[b.endDateField] ?? null : null,
     generateAheadDays: b.generateAheadDaysField ? data[b.generateAheadDaysField] ?? null : null,
     expireAfterDays: b.expireAfterDaysField ? data[b.expireAfterDaysField] ?? null : null,
     allowAccumulation: b.allowAccumulationField ? data[b.allowAccumulationField] ?? null : null,
