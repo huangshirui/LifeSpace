@@ -206,7 +206,46 @@ describe("Metadata-driven Recurrence runtime", () => {
     expect(tasks.filter(task => task.dueDate > recoveryDate)).toHaveLength(1);
   });
 
-  it("expires a pending Task at the next Shanghai midnight while its generic Plan is paused", async () => {
+  it("does not recover calendar periods blocked before a Task logically expired during an outage", async () => {
+    const f = await fixture(true);
+    const today = spaceRecurrenceDate(new Date().toISOString(), "Asia/Shanghai");
+    const plan = await createGenericResource(f.bindings, f.fresh(), f.spaceId, f.planModel, {
+      title: "Blocked during outage", firstDue: today,
+      repeat: { mode: "calendar", frequency: "daily", interval: 1 },
+      leadDays: 0, expiryDays: 4, accumulates: false,
+    });
+    expect(await f.tasks(plan.id)).toHaveLength(1);
+    // Simulate no scheduler invocation while the first Task remains actionable.
+    // The recovery tick runs expiry before recurrence.
+    const releaseDate = addRecurrenceDays(today, 5);
+    const recovery = new Date(Date.parse(releaseDate + "T00:00:00+08:00")).toISOString();
+    await f.db.prepare("UPDATE task_expiry_schedule SET expires_at='2099-01-01T00:00:00.000Z' WHERE space_id<>?").bind(f.spaceId).run();
+    await f.db.prepare("UPDATE recurrence_plans SET next_materialize_at='2099-01-01T00:00:00.000Z' WHERE space_id<>? AND next_materialize_at IS NOT NULL").bind(f.spaceId).run();
+    expect(await expireTasks(f.bindings, recovery)).toBe(1);
+    await rollRecurrenceWindow(f.bindings, recovery);
+    const tasks = await f.tasks(plan.id);
+    expect(tasks.map(task => [task.dueDate, task.status])).toEqual([[today, "expired"], [releaseDate, "pending"]]);
+  });
+
+  it("recovers a missed unexpired final calendar occurrence after the source end date", async () => {
+    const f = await fixture(true);
+    const today = spaceRecurrenceDate(new Date().toISOString(), "Asia/Shanghai");
+    const end = addRecurrenceDays(today, 1);
+    const plan = await createGenericResource(f.bindings, f.fresh(), f.spaceId, f.planModel, {
+      title: "Final obligation", firstDue: today, end,
+      repeat: { mode: "calendar", frequency: "daily", interval: 1 },
+      leadDays: 0, expiryDays: null, accumulates: true,
+    });
+    expect(await f.tasks(plan.id)).toHaveLength(1);
+    await f.db.prepare("UPDATE recurrence_plans SET next_materialize_at='2099-01-01T00:00:00.000Z' WHERE space_id<>? AND next_materialize_at IS NOT NULL").bind(f.spaceId).run();
+    const recovery = new Date(Date.parse(addRecurrenceDays(today, 2) + "T12:00:00+08:00")).toISOString();
+    await rollRecurrenceWindow(f.bindings, recovery);
+    expect((await f.tasks(plan.id)).map(task => task.dueDate)).toEqual([today, end]);
+    await rollRecurrenceWindow(f.bindings, recovery);
+    expect(await f.tasks(plan.id)).toHaveLength(2);
+  });
+
+    it("expires a pending Task at the next Shanghai midnight while its generic Plan is paused", async () => {
     const f = await fixture(true);
     const today = spaceRecurrenceDate(new Date().toISOString(), "Asia/Shanghai");
     const plan = await createGenericResource(f.bindings, f.fresh(), f.spaceId, f.planModel,
