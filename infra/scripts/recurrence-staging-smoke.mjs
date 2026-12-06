@@ -42,6 +42,14 @@ export async function runRecurrenceSmoke({ request, allowModel, waitForModelVisi
     for (const task of tasks) taskVersions.set(task.id, task.version);
     assert.equal(tasks.length, 2, "Real Identity root projection and successor generation must succeed together");
     assert.equal(completed.status, "completed");
+    const next = tasks.find(task => task.id !== first.id);
+    assert.ok(next, "completion must create a successor");
+    const cancelled = await call(`${taskPath(next.id)}/actions/cancel`, "POST", { version: next.version });
+    taskVersions.set(next.id, cancelled.version);
+    assert.equal(cancelled.status, "cancelled");
+    tasks = await tasksForPlan(plan.id);
+    for (const task of tasks) taskVersions.set(task.id, task.version);
+    assert.equal(tasks.length, 3, "Cancelling current Task must create the next occurrence without terminating the Plan");
     plan = await call(`${path}/${plan.id}`, "PATCH", { version: plan.version, status: "paused" });
     assert.equal(plan.status, "paused");
   } catch (error) { failure = error; }
@@ -57,5 +65,5 @@ export async function runRecurrenceSmoke({ request, allowModel, waitForModelVisi
   await clean("remove temporary application model access", () => cleanupAccess(key));
   if (cleanupFailures.length) throw new Error(`Recurrence staging cleanup failed: ${cleanupFailures.join(", ")}`);
   if (failure) throw failure;
-  return { ok: true, recurrenceEnrollment: true, identityRootProjection: true, completionSuccessor: true, pause: true, cleanup: true };
+  return { ok: true, recurrenceEnrollment: true, identityRootProjection: true, completionSuccessor: true, cancellationSuccessor: true, pause: true, cleanup: true };
 }
