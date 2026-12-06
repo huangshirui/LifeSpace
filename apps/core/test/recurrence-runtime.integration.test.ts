@@ -124,6 +124,28 @@ describe("Metadata-driven Recurrence runtime", () => {
     const bounded = await createGenericResource(f.bindings, f.fresh(), f.spaceId, f.planModel, { title: "End", firstDue: today, end: today, repeat: { mode: "calendar", frequency: "daily", interval: 1 } });
     expect(await f.tasks(bounded.id)).toHaveLength(1);
   });
+  it("revisions a generic schedule when its generation policy changes", async () => {
+    const f = await fixture(true);
+    const today = spaceRecurrenceDate(new Date().toISOString(), "Asia/Shanghai");
+    const plan = await createGenericResource(f.bindings, f.fresh(), f.spaceId, f.planModel, {
+      title: "Policy revision", firstDue: today,
+      repeat: { mode: "calendar", frequency: "daily", interval: 1 },
+      leadDays: 3, expiryDays: null, accumulates: true,
+    });
+    const initial = await f.tasks(plan.id);
+    expect(initial).toHaveLength(2);
+    expect(initial.map(task => task.dueDate)).toEqual([today, addRecurrenceDays(today, 1)]);
+    const updated = await updateGenericResource(f.bindings, f.fresh(), f.spaceId, f.planModel, plan.id, 1, { leadDays: 0 });
+    expect(updated.version).toBe(2);
+    const after = await f.tasks(plan.id);
+    expect(after).toHaveLength(2);
+    expect(after.find(task => task.dueDate === today)?.status).toBe("pending");
+    expect(after.find(task => task.dueDate === addRecurrenceDays(today, 1))?.status).toBe("cancelled");
+    const state = await f.db.prepare("SELECT revision FROM recurrence_plans WHERE plan_record_id=?")
+      .bind(plan.id).first<{ revision: number }>();
+    expect(state?.revision).toBe(2);
+  });
+
   it("expires a pending Task at the next Shanghai midnight while its generic Plan is paused", async () => {
     const f = await fixture(true);
     const today = spaceRecurrenceDate(new Date().toISOString(), "Asia/Shanghai");
