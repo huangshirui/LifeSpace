@@ -71,7 +71,13 @@ function schema89TaskHash(sql) {
   return match[1];
 }
 
-function provingReferenceLabelDrift(models, schema75, schema89) {
+function schema94TaskHash(sql) {
+  const match = sql.match(/'([a-f0-9]{64})','breaking',\s*'service'/u);
+  if (!match) throw new Error("schema 94 has no breaking Task publication hash");
+  return match[1];
+}
+
+function provingReferenceLabelDrift(models, schema75, schema89, schema94) {
   const byKey = new Map(models.map((model) => [model.key, model]));
   return Object.entries(REFERENCE_LABEL_RELEASE).flatMap(([key, published]) => {
     const actual = byKey.get(key);
@@ -79,8 +85,11 @@ function provingReferenceLabelDrift(models, schema75, schema89) {
     if (key === "task" && !schema89.includes("schema_hash='" + labelHash + "'")) {
       throw new Error("schema 89 does not guard the historical Task label publication");
     }
-    const releasedHash = key === "task" ? schema89TaskHash(schema89) : labelHash;
-    const minimumVersion = key === "task" ? 11 : published.minimumVersion;
+    if (key === "task" && !schema94.includes("schema_hash='" + schema89TaskHash(schema89) + "'")) {
+      throw new Error("schema 94 does not guard the historical Task v11 publication");
+    }
+    const releasedHash = key === "task" ? schema94TaskHash(schema94) : labelHash;
+    const minimumVersion = key === "task" ? 12 : published.minimumVersion;
     if (actual?.hash !== releasedHash || actual.minimumVersion < minimumVersion) {
       return [key + " verification does not match latest published definition"];
     }
@@ -90,6 +99,7 @@ function provingReferenceLabelDrift(models, schema75, schema89) {
 
 const schema75 = readFileSync(new URL("../../apps/core/migrations/0075_baseline_reference_labels.sql", import.meta.url), "utf8");
 const schema89 = readFileSync(new URL("../../apps/core/migrations/0089_task_subject_query.sql", import.meta.url), "utf8");
+const schema94 = readFileSync(new URL("../../apps/core/migrations/0094_recurrence_expiry.sql", import.meta.url), "utf8");
 
 test("staging and production proving-model hashes match current publications and retain reference labels", () => {
   const catalog = JSON.parse(readFileSync(new URL("../../apps/core/model-catalog/baseline-models.json", import.meta.url), "utf8"));
@@ -97,25 +107,30 @@ test("staging and production proving-model hashes match current publications and
     assert.equal(catalog[key].referenceLabel?.field, release.field, key + " canonical reference label");
   }
   assert.ok(catalog.task.query.filterable.includes("subject"));
-  assert.deepEqual(provingReferenceLabelDrift(STAGING_PROVING_MODELS, schema75, schema89), []);
+  assert.ok(catalog.task.fields.status.values.includes("expired"));
+  assert.equal(catalog.task.fields.expiresOn.type, "date");
+  assert.equal(catalog.task.fields.expiresOn.nullable, true);
+  assert.notEqual(catalog.task.fields.expiresOn.readOnly, true);
+  assert.deepEqual(provingReferenceLabelDrift(STAGING_PROVING_MODELS, schema75, schema89, schema94), []);
 });
 
-test("stale pre-reference-label and pre-subject-filter Task hashes fail release verification", () => {
+test("stale pre-reference-label, pre-subject-filter and pre-expiry Task hashes fail release verification", () => {
   for (const hash of [
     "8628fc7c392776e943f9279d1841be17983d092f7e3045dce6a976dde9ad39de",
     schema75ReferenceLabelHash(schema75, "task"),
+    schema89TaskHash(schema89),
   ]) {
     const stale = STAGING_PROVING_MODELS.map((model) => model.key === "task"
       ? { ...model, hash }
       : model);
-    assert.deepEqual(provingReferenceLabelDrift(stale, schema75, schema89), [
+    assert.deepEqual(provingReferenceLabelDrift(stale, schema75, schema89, schema94), [
       "task verification does not match latest published definition",
     ]);
   }
   const staleVersion = STAGING_PROVING_MODELS.map((model) => model.key === "task"
-    ? { ...model, minimumVersion: 10 }
+    ? { ...model, minimumVersion: 11 }
     : model);
-  assert.deepEqual(provingReferenceLabelDrift(staleVersion, schema75, schema89), [
+  assert.deepEqual(provingReferenceLabelDrift(staleVersion, schema75, schema89, schema94), [
     "task verification does not match latest published definition",
   ]);
 });
