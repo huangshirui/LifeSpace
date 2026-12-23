@@ -15,7 +15,7 @@
     "db:migrate:production": "wrangler d1 migrations apply DB --remote --env production"
   },
   "dependencies": {
-    "hono": "^4.13.16"
+    "hono": "^4.13.26"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "5.20261110.1",
